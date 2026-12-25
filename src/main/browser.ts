@@ -9,6 +9,7 @@ import { routeUrl } from "../core/atc";
 import { searchCommandBar, type CommandAction, type CommandResult } from "../core/commandBar";
 import { displayTitle, isTab, type Boost, type State, type TabItem } from "../core/model";
 import { originOf } from "../core/permissions";
+import { freeName } from "../core/downloads";
 import * as S from "../core/store";
 import { errorPage } from "../core/errorPage";
 import { hostOf, newWindowTarget, shouldPeek, toNavigableUrl } from "../core/url";
@@ -294,7 +295,7 @@ export class Bowvane {
     ses.setUserAgent(app.userAgentFallback);
     this.permissions.guard(ses, profile, isPrivate);
     void setAdblock(ses, this.state.settings.adblock, app.getPath("userData"));
-    ses.on("will-download", (_e, item) => this.trackDownload(item));
+    ses.on("will-download", (_e, item, wc) => this.trackDownload(item, wc));
     this.sessions.set(profile, ses);
     return ses;
   }
@@ -884,13 +885,17 @@ export class Bowvane {
   }
 
   // ——— téléchargements ———
-  private trackDownload(item: Electron.DownloadItem): void {
+  private trackDownload(item: Electron.DownloadItem, from: WebContents): void {
     const dir = app.getPath("downloads");
-    const { name, ext } = parse(item.getFilename());
-    let path = join(dir, item.getFilename());
-    for (let i = 1; existsSync(path); i++) path = join(dir, `${name} (${i})${ext}`);
+    // Un fichier en cours n’existe pas encore sous son nom final : deux téléchargements simultanés s’écrasaient.
+    const pending = new Set(this.downloads.filter((d) => d.state === "progressing").map((d) => d.path));
+    const filename = freeName(item.getFilename(), (name) => pending.has(join(dir, name)) || existsSync(join(dir, name)));
+    const path = join(dir, filename);
     item.setSavePath(path);
-    const entry: DownloadEntry = { id: ids(), filename: parse(path).base, path, receivedBytes: 0, totalBytes: item.getTotalBytes(), state: "progressing" };
+    // Lien de téléchargement ouvert dans un nouvel onglet : l’onglet resterait vide.
+    const blank = [...this.views].find(([, v]) => v.webContents === from && from.getURL() === "");
+    if (blank) this.close(blank[0]);
+    const entry: DownloadEntry = { id: ids(), filename, path, receivedBytes: 0, totalBytes: item.getTotalBytes(), state: "progressing" };
     this.downloads.unshift(entry);
     this.notify(`Téléchargement : ${entry.filename}`);
     item.on("updated", () => {

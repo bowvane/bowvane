@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +28,7 @@ const HTML: Record<string, string> = {
   "/pub-default": `<title>Page propre</title><script src="/pub.js"></script>`,
   "/pub-separe": `<title>Page propre</title><script src="/pub.js"></script>`,
   "/formulaire": `<title>Formulaire</title><input id="i"><a href="/ailleurs">x</a><script>addEventListener("beforeunload", (e) => i.value && e.preventDefault())</script>`,
+  "/fichiers": `<title>Fichiers</title><a id="ici" href="/export.csv">x</a><a id="onglet" target="_blank" href="/export.csv">x</a>`,
   "/figee": `<title>Figée</title><script>addEventListener("beforeunload", () => {})</script>`,
   "/ferme": `<title>Se ferme</title><button onclick="window.close()">x</button>`,
   "/icone": `<title>Avec icône</title><link rel="icon" href="/pixel.png">`,
@@ -38,6 +39,11 @@ test.beforeAll(async () => {
     requests.push(req.url ?? "");
     // Panne passagère : la première visite est coupée, la suivante répond.
     if (req.url === "/panne" && requests.filter((r) => r === "/panne").length === 1) return void req.socket.destroy();
+    if (req.url === "/export.csv") {
+      // Sans taille annoncée, et assez lent pour que deux téléchargements se chevauchent.
+      res.writeHead(200, { "content-type": "text/csv", "content-disposition": "attachment" }).write("a;b\n");
+      return void setTimeout(() => res.end(`${requests.length}`), 700);
+    }
     if (req.url === "/404.png") return void res.writeHead(404).end();
     if (req.url === "/pixel.png") return void res.setHeader("content-type", "image/png").end(PIXEL);
     if (req.method === "POST") return void req.on("data", (body) => res.setHeader("content-type", "text/html").end(`<title>POST ${body}</title>`));
@@ -303,4 +309,18 @@ test("travail non enregistré : la page le signale avant d’être quittée ou f
   await menu(app, "Fermer l’onglet");
   await expect.poll(asked).toHaveLength(1);
   await expect(today()).toHaveCount(0);
+});
+
+test("téléchargements simultanés : aucun fichier écrasé, aucun onglet vide", async () => {
+  const folder = join(dir, "downloads");
+  mkdirSync(folder);
+  await app.evaluate(({ app: a }, d) => a.setPath("downloads", d), folder);
+  const site = await open("/fichiers");
+  await site.locator("#ici").click();
+  await site.locator("#ici").click();
+  await site.locator("#onglet").click();
+  await expect.poll(() => readdirSync(folder).sort()).toEqual(["export (1).csv", "export (2).csv", "export.csv"]);
+  await expect(today()).toHaveText(["Fichiers"]);
+  await sidebar.evaluate(() => window.bowvane.send({ type: "action", action: "downloads" }));
+  await expect((await view(app, "overlay")).locator(".list-row")).toHaveCount(3);
 });
