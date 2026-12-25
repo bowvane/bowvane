@@ -1,17 +1,16 @@
-import { BaseWindow, clipboard, session, WebContentsView } from "electron";
+import { BaseWindow, clipboard, WebContentsView } from "electron";
 import { join } from "node:path";
 import type { LittleSnapshot } from "../shared/ipc";
 import { toNavigableUrl } from "../core/url";
 
 const BAR = 40;
-let privateCount = 0;
 
 export interface LittleHost {
   rendererUrl(view: string): string;
   promote(url: string): void;
   engine(): string;
   color(): string;
-  sessionFor(profile: string): Electron.Session;
+  session(isPrivate: boolean): Electron.Session;
   openFromPage(url: string): void;
 }
 
@@ -24,8 +23,7 @@ export class LittleWindow {
   constructor(private host: LittleHost, url: string, readonly isPrivate = false) {
     this.win = new BaseWindow({ width: isPrivate ? 1100 : 760, height: isPrivate ? 760 : 620, minWidth: 360, minHeight: 240, titleBarStyle: "hidden", trafficLightPosition: { x: 12, y: 13 }, backgroundColor: "#1d1d22", title: isPrivate ? "Fenêtre privée" : "Little Bowvane" });
     this.bar = new WebContentsView({ webPreferences: { preload: join(__dirname, "../preload/chrome.cjs"), sandbox: true, contextIsolation: true } });
-    const ses = isPrivate ? session.fromPartition(`incognito-${++privateCount}`) : host.sessionFor("default");
-    this.page = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true } });
+    this.page = new WebContentsView({ webPreferences: { session: host.session(isPrivate), sandbox: true, contextIsolation: true } });
     this.win.contentView.addChildView(this.bar);
     this.win.contentView.addChildView(this.page);
     this.bar.webContents.loadURL(host.rendererUrl("little"));

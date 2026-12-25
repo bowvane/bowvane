@@ -3,7 +3,7 @@ import type { CommandAction, CommandResult } from "../core/commandBar";
 import type { Appearance, Boost, Rule, Settings, Space, TabItem } from "../core/model";
 import type { OverlayView, PanelData, Snapshot } from "../shared/ipc";
 import { Favicon } from "./Favicon";
-import { ExtIcon, Icon } from "./Icon";
+import { ExtIcon, Icon, type IconName } from "./Icon";
 import { faviconFor, send, useUi } from "./store";
 import { useSpaceTheme } from "./theme";
 
@@ -348,6 +348,7 @@ function PeekChrome({ snap, url }: { snap: Snapshot; url: string }) {
 }
 
 const SITE_WIDTH = 252;
+const PERMISSION_ICONS: Record<string, IconName> = { camera: "camera", microphone: "mic", geolocation: "pin", notifications: "bell", "clipboard-read": "copy" };
 
 /** Menu de contrôle du site, comme celui d’Arc : actions, extensions, réglages du site, sécurité. */
 function SiteControls({ snap, view }: { snap: Snapshot; view: Extract<OverlayView, { kind: "site" }> }) {
@@ -400,9 +401,19 @@ function SiteControls({ snap, view }: { snap: Snapshot; view: Extract<OverlayVie
           </div>
         </>
       )}
+      {(boost || snap.sitePermissions.length > 0) && <div className="site-title">Réglages du site</div>}
+      {snap.sitePermissions.map((p) => (
+        <label className="site-setting" key={p.permission} data-testid={`permission-${p.permission}`}>
+          <span className="site-setting-icon"><Icon name={PERMISSION_ICONS[p.permission] ?? "lock"} size={14} /></span>
+          <span className="grow">
+            <span className="site-setting-name">{p.name}</span>
+            <span className="site-setting-state">{p.allow === null ? "À la demande" : p.allow ? "Autorisé" : "Bloqué"}</span>
+          </span>
+          <input type="checkbox" checked={p.allow === true} onChange={() => send({ type: "setSitePermission", permission: p.permission, allow: p.allow !== true })} />
+        </label>
+      ))}
       {boost && (
         <>
-          <div className="site-title">Réglages du site</div>
           <label className="site-setting">
             <span className="site-setting-icon"><Icon name="brush" size={14} /></span>
             <span className="grow">
