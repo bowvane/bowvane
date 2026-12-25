@@ -1,3 +1,5 @@
+import type { PermissionRule } from "./permissions";
+
 export type Zone = "favorites" | "pinned" | "today";
 
 interface ItemBase {
@@ -90,6 +92,7 @@ export interface State {
   history: Visit[];
   rules: Rule[];
   boosts: Boost[];
+  permissions: PermissionRule[];
   settings: Settings;
 }
 

@@ -22,6 +22,7 @@ export function emptyState(ids: IdGen): State {
     history: [],
     rules: [{ id: ids(), match: "meet.google.com", target: { kind: "little" } }],
     boosts: [],
+    permissions: [],
     settings: { archiveAfterMs: 12 * HOUR, searchEngine: "https://www.google.com/search?q=%s", adblock: true, externalLinksInLittle: true, sidebarWidth: SIDEBAR_DEFAULT },
   };
 }

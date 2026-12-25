@@ -25,6 +25,13 @@ export interface TabRuntime {
   canGoForward: boolean;
 }
 
+export interface SitePermission {
+  permission: string;
+  name: string;
+  /** null : le site l’a consultée, l’utilisateur n’a pas encore répondu. */
+  allow: boolean | null;
+}
+
 export interface DownloadEntry {
   id: string;
   filename: string;
@@ -49,6 +56,8 @@ export interface Snapshot {
   arcAvailable: boolean;
   /** Extensions chargées dans le profil du Space actif. */
   extensions: { id: string; name: string; icon: string | null; hasPopup: boolean; pinned: boolean }[];
+  /** Autorisations du site affiché, dans le profil de son onglet. */
+  sitePermissions: SitePermission[];
 }
 
 export interface LittleSnapshot {
@@ -91,6 +100,7 @@ export type ChromeCommand =
   | { type: "saveRules"; rules: Rule[] }
   | { type: "saveBoost"; boost: Boost }
   | { type: "deleteBoost"; id: string }
+  | { type: "setSitePermission"; permission: string; allow: boolean }
   | { type: "reopenArchived"; index: number }
   | { type: "openHistory"; url: string }
   | { type: "showDownload"; id: string }

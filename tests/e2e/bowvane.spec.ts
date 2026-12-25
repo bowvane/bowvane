@@ -4,6 +4,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { arcSidebarFixture } from "../core/fixtures";
+import { menu, page, view } from "./helpers";
 
 let server: Server;
 let base = "";
@@ -68,42 +69,6 @@ async function launch(profile = "profile"): Promise<ElectronApplication> {
     args: [".", "--no-sandbox"],
     env: { ...process.env, BOWVANE_USER_DATA: join(dir, profile), BOWVANE_ARC_SIDEBAR: join(dir, "StorableSidebar.json") },
   });
-}
-
-async function view(app: ElectronApplication, hash: string): Promise<Page> {
-  for (let i = 0; i < 100; i++) {
-    const p = app.windows().find((w) => w.url().endsWith(`#${hash}`));
-    if (p) return p;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(`vue #${hash} introuvable`);
-}
-
-async function page(app: ElectronApplication, prefix: string): Promise<Page> {
-  for (let i = 0; i < 100; i++) {
-    const p = app.windows().find((w) => w.url().startsWith(prefix));
-    if (p) return p;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(`page ${prefix} introuvable`);
-}
-
-/** Clique un élément du menu de l’application par son libellé (raccourcis clavier inclus). */
-async function menu(app: ElectronApplication, label: string): Promise<void> {
-  const found = await app.evaluate(({ Menu }, l) => {
-    const walk = (items: Electron.MenuItem[]): Electron.MenuItem | undefined => {
-      for (const it of items) {
-        if (it.label === l) return it;
-        const sub = it.submenu ? walk(it.submenu.items) : undefined;
-        if (sub) return sub;
-      }
-      return undefined;
-    };
-    const item = walk(Menu.getApplicationMenu()?.items ?? []);
-    item?.click();
-    return !!item;
-  }, label);
-  expect(found, `menu « ${label} »`).toBe(true);
 }
 
 async function openViaCommandBar(app: ElectronApplication, sidebar: Page, url: string) {

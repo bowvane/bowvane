@@ -8,12 +8,14 @@ import { spaceTheme } from "../core/theme";
 import { routeUrl } from "../core/atc";
 import { searchCommandBar, type CommandAction, type CommandResult } from "../core/commandBar";
 import { displayTitle, isTab, type Boost, type State, type TabItem } from "../core/model";
+import { originOf } from "../core/permissions";
 import * as S from "../core/store";
 import { hostOf, shouldPeek, toNavigableUrl } from "../core/url";
 import type { ChromeCommand, DownloadEntry, OverlayView, PanelData, Snapshot, TabRuntime } from "../shared/ipc";
 import { applyBoosts, AUTO_PIP_SCRIPT, capturePage, EXIT_PIP_SCRIPT, setAdblock, ZAP_SCRIPT } from "./features";
 import { extensionsFor, importArcExtensions, loadAllExtensions, partitionFor, pinExtension, pinnedFor } from "./extensions";
 import { LittleWindow } from "./little";
+import { PermissionDesk } from "./permissions";
 import { arcSidebarPath, debounce, loadState, readJson, saveState, writeJson } from "./persist";
 
 const PAD = 10;
@@ -39,6 +41,11 @@ export class Bowvane {
   readonly win: BaseWindow;
   private chrome: WebContentsView;
   private overlay: WebContentsView;
+  private readonly permissions = new PermissionDesk({
+    rules: () => this.state.permissions,
+    save: (permissions) => this.commit({ ...this.state, permissions }),
+    window: () => BaseWindow.getFocusedWindow() ?? this.win,
+  });
   private readonly save = debounce(() => saveState(this.state), 400, 5000);
   private readonly saveIcons = debounce(() => writeJson("favicons.json", this.favicons), 2000);
   private readonly pushSoon = debounce(() => this.push(), 16);
@@ -215,11 +222,24 @@ export class Bowvane {
     let ses = this.sessions.get(profile);
     if (ses) return ses;
     ses = session.fromPartition(partitionFor(profile));
+    this.setUpSession(ses, profile);
+    return ses;
+  }
+
+  /** Session en mémoire d’une fenêtre privée : mêmes protections que les autres, aucune trace sur le disque. */
+  private privateSession(): Electron.Session {
+    const partition = `incognito-${ids()}`;
+    const ses = session.fromPartition(partition);
+    this.setUpSession(ses, partition, true);
+    return ses;
+  }
+
+  private setUpSession(ses: Electron.Session, profile: string, isPrivate = false): void {
     ses.setUserAgent(app.userAgentFallback);
+    this.permissions.guard(ses, profile, isPrivate);
     void setAdblock(ses, this.state.settings.adblock, app.getPath("userData"));
     ses.on("will-download", (_e, item) => this.trackDownload(item));
     this.sessions.set(profile, ses);
-    return ses;
   }
 
   // ——— vues d’onglets ———
@@ -363,6 +383,7 @@ export class Bowvane {
 
   snapshot(): Snapshot {
     const { spaces, activeSpaceId, items, activeTabBySpace, rules, boosts, settings } = this.state;
+    const active = this.activeTab();
     return {
       state: { spaces, activeSpaceId, items, activeTabBySpace, rules, boosts, settings },
       runtime: Object.fromEntries(this.runtime),
@@ -375,6 +396,7 @@ export class Bowvane {
       toast: this.toast,
       arcAvailable: !!arcSidebarPath(),
       extensions: this.extensionList(),
+      sitePermissions: active ? this.permissions.forSite(this.profileOf(active), active.url) : [],
     };
   }
 
@@ -713,7 +735,7 @@ export class Bowvane {
       promote: (u: string) => this.openInSpace(this.state.activeSpaceId, u),
       engine: () => this.state.settings.searchEngine,
       color: () => this.background(),
-      sessionFor: (p: string) => this.sessionFor(p),
+      session: (p: boolean) => (p ? this.privateSession() : this.sessionFor("default")),
       openFromPage: (u: string) => this.openInSpace(this.state.activeSpaceId, u),
     };
     const l = new LittleWindow(host, url, isPrivate);
@@ -845,7 +867,7 @@ export class Bowvane {
       await loadAllExtensions();
       for (const id of [...this.views.keys()]) this.destroyView(id);
       this.splits.clear();
-      this.commit({ ...state, history: this.state.history, archive: this.state.archive, rules: this.state.rules, boosts: this.state.boosts, settings: this.state.settings });
+      this.commit({ ...state, history: this.state.history, archive: this.state.archive, rules: this.state.rules, boosts: this.state.boosts, permissions: this.state.permissions, settings: this.state.settings });
       this.layout();
       const skipped = Object.entries(report.skipped).map(([k, n]) => `${n} ${k}`).join(", ");
       this.notify(`Importé : ${report.spaces} Spaces, ${report.pinnedTabs} épinglés, ${report.folders} dossiers, ${report.favorites} favoris${skipped ? ` (ignorés : ${skipped})` : ""}`);
@@ -1028,6 +1050,10 @@ export class Bowvane {
       case "saveRules": return this.commit({ ...this.state, rules: c.rules });
       case "saveBoost": return this.saveBoost(c.boost);
       case "deleteBoost": return this.commit({ ...this.state, boosts: this.state.boosts.filter((b) => b.id !== c.id) });
+      case "setSitePermission": {
+        const t = this.activeTab();
+        return t ? this.permissions.set({ profile: this.profileOf(t), origin: originOf(t.url), permission: c.permission, allow: c.allow }) : undefined;
+      }
       case "reopenArchived": {
         const { state, tabId } = S.reopenArchived(this.state, ids, c.index, Date.now());
         this.commit(state);
