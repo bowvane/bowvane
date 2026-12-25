@@ -45,11 +45,11 @@ export function FolderIcon({ open }: { open: boolean }) {
     <svg className="folder-icon" width={16} height={16} viewBox="0 0 16 16" aria-hidden>
       {open ? (
         <>
-          <path d="M1.8 4A1.3 1.3 0 0 1 3.1 2.7h3.1l1.4 1.5h5.1a1.3 1.3 0 0 1 1.3 1.3v1H4.2L1.8 12z" fill="var(--accent)" opacity="0.55" />
-          <path d="M3.9 6.6h10.7l-2 6.1a.9.9 0 0 1-.9.6H2.2z" fill="var(--accent)" />
+          <path d="M1.8 4A1.3 1.3 0 0 1 3.1 2.7h3.1l1.4 1.5h5.1a1.3 1.3 0 0 1 1.3 1.3v1H4.2L1.8 12z" fill="var(--accent-ink)" opacity="0.55" />
+          <path d="M3.9 6.6h10.7l-2 6.1a.9.9 0 0 1-.9.6H2.2z" fill="var(--accent-ink)" />
         </>
       ) : (
-        <path d="M1.8 4A1.3 1.3 0 0 1 3.1 2.7h3.1l1.4 1.5h5.3a1.3 1.3 0 0 1 1.3 1.3V12a1.3 1.3 0 0 1-1.3 1.3H3.1A1.3 1.3 0 0 1 1.8 12z" fill="var(--accent)" />
+        <path d="M1.8 4A1.3 1.3 0 0 1 3.1 2.7h3.1l1.4 1.5h5.3a1.3 1.3 0 0 1 1.3 1.3V12a1.3 1.3 0 0 1-1.3 1.3H3.1A1.3 1.3 0 0 1 1.8 12z" fill="var(--accent-ink)" />
       )}
     </svg>
   );

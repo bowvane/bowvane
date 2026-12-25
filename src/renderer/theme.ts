@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { Space } from "../core/model";
-import { isDark, spaceTheme } from "../core/theme";
+import { isDark, spaceTheme, textOn } from "../core/theme";
 
 const media = matchMedia("(prefers-color-scheme: dark)");
 const subscribe = (cb: () => void) => (media.addEventListener("change", cb), () => media.removeEventListener("change", cb));
@@ -19,7 +19,7 @@ export function useSpaceTheme(space: Pick<Space, "color" | "appearance"> | undef
   useEffect(() => {
     if (!space) return;
     const t = spaceTheme(space, systemDark);
-    apply({ "--bg": t.background, "--bg-deep": t.backgroundDeep, "--accent": t.accent, "--fg": t.foreground }, t.dark);
+    apply({ "--bg": t.background, "--bg-deep": t.backgroundDeep, "--accent": t.accent, "--on-accent": t.onAccent, "--accent-ink": t.accentInk, "--fg": t.foreground }, t.dark);
   }, [space?.color, space?.appearance, systemDark]);
 }
 
@@ -28,6 +28,7 @@ export function useFlatTheme(background: string | undefined, accent?: string) {
   useEffect(() => {
     if (!background) return;
     const dark = isDark(background);
-    apply({ "--bg": background, "--bg-deep": background, "--accent": accent ?? (dark ? "#a598ff" : "#6f5df0"), "--fg": dark ? "#f4f2f7" : "#1d1b22" }, dark);
+    const color = accent ?? (dark ? "#a598ff" : "#6f5df0");
+    apply({ "--bg": background, "--bg-deep": background, "--accent": color, "--on-accent": textOn(color), "--accent-ink": color, "--fg": dark ? "#f4f2f7" : "#1d1b22" }, dark);
   }, [background, accent]);
 }

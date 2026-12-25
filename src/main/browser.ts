@@ -472,7 +472,7 @@ export class Bowvane {
     if (o.kind === "none") this.win.contentView.removeChildView(this.overlay);
     else {
       this.win.contentView.addChildView(this.overlay);
-      this.overlay.setBounds(o.kind === "find" ? { x: area.x + area.width - 380, y: area.y + 8, width: 372, height: 52 } : { x: 0, y: 0, width, height });
+      this.overlay.setBounds(o.kind === "find" ? { x: area.x + area.width - 396, y: area.y, width: 396, height: 78 } : { x: 0, y: 0, width, height });
       if (this.peekView && o.kind === "peek") {
         this.win.contentView.addChildView(this.peekView);
         this.peekView.setBounds({ x: area.x + 48, y: area.y + 52, width: area.width - 96, height: area.height - 72 });
