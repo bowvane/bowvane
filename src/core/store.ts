@@ -119,6 +119,11 @@ export function recordVisit(s: State, id: string, url: string, title: string, no
   return { ...next, history: [{ url, title, visitedAt: now }, ...s.history].slice(0, HISTORY_CAP) };
 }
 
+/** Adresse demandée mais jamais affichée (échec du chargement) : l’onglet la garde, l’historique non. */
+export function setTabUrl(s: State, id: string, url: string): State {
+  return patch(s, id, (i) => (isTab(i) ? { ...i, url } : i));
+}
+
 export function updateTitle(s: State, id: string, title: string): State {
   const next = patch(s, id, (i) => (isTab(i) ? { ...i, title } : i));
   const first = next.history[0];
