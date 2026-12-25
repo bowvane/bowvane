@@ -1,8 +1,9 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { FiltersEngine } from "@ghostery/adblocker";
 import { answerDialogs, menu, page, quit, view } from "./helpers";
 
 // Ce que Bowvane laisse faire aux sites : chaque test part d’un profil neuf et d’un serveur local.
@@ -24,6 +25,8 @@ const HTML: Record<string, string> = {
     <button id="popup" onclick="window.open('/connexion', '', 'width=400,height=300')">x</button>
     <form method="post" target="_blank" action="/recu"><input name="total" value="42"><button id="post">x</button></form>
     <a id="blank" target="_blank" href="/lien">x</a>`,
+  "/pub-default": `<title>Page propre</title><script src="/pub.js"></script>`,
+  "/pub-separe": `<title>Page propre</title><script src="/pub.js"></script>`,
   "/ferme": `<title>Se ferme</title><button onclick="window.close()">x</button>`,
   "/icone": `<title>Avec icône</title><link rel="icon" href="/pixel.png">`,
 };
@@ -34,9 +37,10 @@ test.beforeAll(async () => {
     if (req.url === "/404.png") return void res.writeHead(404).end();
     if (req.url === "/pixel.png") return void res.setHeader("content-type", "image/png").end(PIXEL);
     if (req.method === "POST") return void req.on("data", (body) => res.setHeader("content-type", "text/html").end(`<title>POST ${body}</title>`));
+    if (req.url === "/pub.js") return void res.setHeader("content-type", "text/javascript").end("document.title = 'Page avec pub'");
     const name = (req.url ?? "/").slice(1) || "home";
     res.setHeader("content-type", "text/html; charset=utf-8");
-    res.end(`<!doctype html>${HTML[req.url ?? ""] ?? `<title>Page ${name}</title><h1 id="h">${name}</h1>`}`);
+    res.end(`<!doctype html>${HTML[(req.url ?? "").split("?")[0]!] ?? `<title>Page ${name}</title><h1 id="h">${name}</h1>`}`);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const addr = server.address();
@@ -197,4 +201,27 @@ test("fenêtre privée : ses liens n’arrivent ni dans les onglets ni dans l’
   expect(await windows()).toEqual(expect.arrayContaining(["Bowvane", "Fenêtre privée", "Fenêtre privée"]));
   await expect(today()).toHaveCount(0);
   expect((await sidebar.evaluate(() => window.bowvane.panelData())).history).toEqual([]);
+});
+
+test("bloqueur : protège tous les profils, y compris l’onglet restauré et les fenêtres privées", async () => {
+  // Un moteur déjà en cache évite de télécharger les vraies listes.
+  await quit(app);
+  writeFileSync(join(dir, "profile", "adblock-engine.bin"), FiltersEngine.parse("/pub.js$script").serialize());
+  app = await launch();
+  sidebar = await view(app, "sidebar");
+  await open("/pub-default");
+  await expect(today()).toHaveText(["Page propre"]);
+  await sidebar.evaluate(() => window.bowvane.send({ type: "saveSpace", spaceId: null, changes: { title: "Client", icon: "", color: null, appearance: "light", profile: "separate" } }));
+  await expect(sidebar.getByTestId("space-title")).toHaveText("Client");
+  await open("/pub-separe");
+  await menu(app, "Nouvelle fenêtre privée");
+  const bar = await view(app, "little");
+  await bar.locator(".little-url").fill(`${base}/pub-default?prive`);
+  await bar.locator(".little-url").press("Enter");
+  await page(app, `${base}/pub-default?prive`);
+  await quit(app);
+  app = await launch();
+  await page(app, `${base}/pub-separe`);
+  await expect.poll(() => requests.filter((r) => r === "/pub-separe").length).toBe(2);
+  expect(requests).not.toContain("/pub.js");
 });

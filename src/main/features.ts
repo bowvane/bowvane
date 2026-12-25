@@ -1,5 +1,6 @@
-import { clipboard, ClipboardItem, type Session, type WebContents } from "electron";
+import { clipboard, ClipboardItem, ipcMain, type Session, type WebContents } from "electron";
 import { ElectronBlocker } from "@ghostery/adblocker-electron";
+import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Boost } from "../core/model";
@@ -73,26 +74,40 @@ export async function capturePage(wc: WebContents, dir: string): Promise<string>
   return path;
 }
 
+const ENGINE = "adblock-engine.bin";
 let blocker: Promise<ElectronBlocker | null> | null = null;
 const blocked = new WeakSet<Session>();
 
 /** Bloqueur de pubs et traqueurs (listes Ghostery, mises en cache dans le profil). */
 export function adblocker(cacheDir: string): Promise<ElectronBlocker | null> {
   blocker ??= ElectronBlocker.fromPrebuiltAdsAndTracking(fetch, {
-    path: join(cacheDir, "adblock-engine.bin"),
+    path: join(cacheDir, ENGINE),
     read: readFile,
     write: writeFile,
   }).catch((e: unknown) => {
     console.error("Bloqueur de pubs indisponible :", e);
+    // Premier lancement hors ligne : la prochaine session réessaiera au lieu de rester sans bloqueur.
+    blocker = null;
     return null;
   });
   return blocker;
 }
 
+/** Attend le moteur gardé en cache, sans retarder le démarrage de plus d’une seconde. */
+export async function adblockReady(cacheDir: string): Promise<void> {
+  if (!existsSync(join(cacheDir, ENGINE))) return;
+  await Promise.race([adblocker(cacheDir), new Promise((r) => setTimeout(r, 1000))]);
+}
+
+/** Canaux que la bibliothèque enregistre à chaque session, alors qu’ils sont communs à toute l’app. */
+const COSMETIC_CHANNELS = ["@ghostery/adblocker/inject-cosmetic-filters", "@ghostery/adblocker/is-mutation-observer-enabled"];
+
 export async function setAdblock(session: Session, on: boolean, cacheDir: string): Promise<void> {
   const b = await adblocker(cacheDir);
   if (!b) return;
   if (on && !blocked.has(session)) {
+    // Un second enregistrement lève une erreur avant la pose du filtre réseau : seul le premier profil était protégé.
+    for (const channel of COSMETIC_CHANNELS) ipcMain.removeHandler(channel);
     b.enableBlockingInSession(session);
     blocked.add(session);
   } else if (!on && blocked.has(session)) {
