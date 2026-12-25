@@ -168,6 +168,11 @@ app.whenReady().then(async () => {
       buildMenu(c);
     }
   }, 1000);
+  // Sans ce gestionnaire, Electron envoie le premier certificat du trousseau à tout site qui en demande un.
+  app.on("select-client-certificate", (e, wc, host, list, callback) => {
+    e.preventDefault();
+    c.permissions.chooseCertificate(wc, host, list).then(callback, () => callback());
+  });
   ipcMain.on("cmd", (e, cmd: ChromeCommand) => c.handle(cmd, e.sender));
   ipcMain.handle("panelData", () => c.panelData());
   pending.splice(0).forEach((u) => c.openExternal(u));

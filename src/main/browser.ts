@@ -41,7 +41,7 @@ export class Bowvane {
   readonly win: BaseWindow;
   private chrome: WebContentsView;
   private overlay: WebContentsView;
-  private readonly permissions = new PermissionDesk({
+  readonly permissions = new PermissionDesk({
     rules: () => this.state.permissions,
     save: (permissions) => this.commit({ ...this.state, permissions }),
     window: () => BaseWindow.getFocusedWindow() ?? this.win,
