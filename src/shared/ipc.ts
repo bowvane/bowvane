@@ -104,7 +104,7 @@ export type ChromeCommand =
   | { type: "peekExpand" }
   | { type: "saveSettings"; settings: Partial<Settings> }
   | { type: "saveRules"; rules: Rule[] }
-  | { type: "saveBoost"; boost: Boost }
+  | { type: "saveBoost"; boost: Boost; /** Enchaîne sur le choix d’un élément à masquer. */ zap?: boolean }
   | { type: "deleteBoost"; id: string }
   | { type: "setSitePermission"; permission: string; allow: boolean }
   | { type: "reopenArchived"; index: number }

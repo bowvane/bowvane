@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { routeUrl } from "../../src/core/atc";
-import { looksLikeAddress, newWindowTarget, shouldPeek, toNavigableUrl } from "../../src/core/url";
+import { hostMatches, looksLikeAddress, newWindowTarget, shouldPeek, toNavigableUrl } from "../../src/core/url";
 import type { Rule } from "../../src/core/model";
 
 const rules: Rule[] = [
@@ -70,5 +70,11 @@ describe("fenêtre demandée par une page", () => {
   });
   it("refuse ce qu’un lien de page ne peut pas ouvrir dans Chrome", () => {
     for (const url of ["data:text/html,x", "javascript:alert(1)", "FILE:///etc/passwd", "chrome://settings", "chrome-extension://abc/x", "about:srcdoc", "relatif"]) expect(newWindowTarget(url)).toBe("blocked");
+  });
+});
+
+describe("règle posée sur un site", () => {
+  it("vaut pour ses sous-domaines, pas pour un voisin qui finit pareil", () => {
+    expect(["google.com", "www.google.com", "notgoogle.com", "google.com.evil.fr"].map((h) => hostMatches(h, "google.com"))).toEqual([true, true, false, false]);
   });
 });
