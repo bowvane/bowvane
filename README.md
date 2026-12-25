@@ -4,7 +4,7 @@
 
 # Bowvane
 
-**Arc is shutting down on December 22, 2026. Your sidebar doesn't have to.**
+**Arc shut down on December 22, 2026. Your sidebar doesn't have to.**
 
 An open-source, Chromium-based browser for macOS that keeps Arc's way of working —<br>
 and imports your Arc sidebar, extensions included, on first launch.
@@ -22,7 +22,7 @@ and imports your Arc sidebar, extensions included, on first launch.
 
 ## Why Bowvane
 
-Arc changed how a lot of us use the web, and now it is going away. The alternatives either ask you to start over or ship a different idea of what a browser is.
+Arc changed how a lot of us use the web, and now it is gone. The alternatives either ask you to start over or ship a different idea of what a browser is.
 
 Bowvane makes a narrow promise: **keep Arc's workflow alive, in the open, so it can never be switched off again.**
 
@@ -63,11 +63,15 @@ Bowvane makes a narrow promise: **keep Arc's workflow alive, in the open, so it 
 | **Zap** | Click any element to hide it for good on that site. |
 | **Ad and tracker blocking** | Built in, using Ghostery's engine and filter lists. No extension needed. |
 | **Site controls** | The sliders button in the address bar: copy the link, Boost, capture, Zap, extensions, per-site settings and the connection's security, in one menu. |
+| **Site permissions** | Camera, microphone, location, notifications and opening other apps are asked for, per site and per profile, and can be changed in the site controls. Pop-ups need a click. |
 | **Little things** | Copy the URL (`⇧⌘C`) or a Markdown link (`⌥⇧⌘C`), capture the page (`⇧⌘2`), find in page (`⌘F`), reopen a closed tab (`⇧⌘T`), automatic Picture-in-Picture, per-tab mute, private windows. |
 
 ## Bringing your Arc with you
 
 On first launch, if Arc's data is still on your Mac, Bowvane imports it. You can run the import again any time from **Settings** (`⌘,`).
+
+> [!IMPORTANT]
+> The import reads Arc's own folder, `~/Library/Application Support/Arc`. You can remove the Arc app, but keep that folder until your Spaces are in Bowvane: an uninstaller that cleans it up may delete the only complete copy of your sidebar.
 
 | What | How |
 |---|---|
@@ -75,7 +79,7 @@ On first launch, if Arc's data is still on your Mac, Bowvane imports it. You can
 | **Pinned tabs and folders** | Including nested folders, in their original order. |
 | **Favorites** | The top grid, in order. |
 | **Favicons** | Reused from Arc's own cache, so the first launch already looks like home. |
-| **Extensions** | Every extension enabled in each Arc profile is *copied*, not linked, so it keeps working after Arc is gone. The ones you pinned in Arc's top bar stay pinned. |
+| **Extensions** | Every extension enabled in each Arc profile is *copied*, not linked, so it does not depend on Arc staying installed. The ones you pinned in Arc's top bar stay pinned. |
 
 Nothing is uploaded and Arc's files are only read, never modified.
 
@@ -141,6 +145,7 @@ Your profile lives in `~/Library/Application Support/Bowvane`.
 - **The interface is in French.** English first, then other languages.
 - **Chrome extensions are partial** — see the [table above](#chrome-extensions).
 - **Google sign-in and passkeys** have not been tested broadly.
+- **Screen sharing** and sites behind an HTTP password prompt do not work yet.
 - **Not yet:** Easels, Notes, Live Folders, sync between Macs.
 
 ## Roadmap
@@ -176,7 +181,7 @@ src/renderer/   React interface: sidebar, Command Bar, panels, Little Bowvane
 tests/          unit tests (core) and an end-to-end journey (e2e)
 ```
 
-**Security model.** Web content never gets Node.js: tabs run sandboxed with context isolation, and the interface talks to the main process only through typed IPC commands.
+**Security model.** Web content never gets Node.js: tabs run sandboxed with context isolation, and the interface talks to the main process only through typed IPC commands. Sites get no permission without an answer from you, and links opened in a private window stay in its throwaway session.
 
 ### Develop
 
@@ -199,7 +204,7 @@ A fork would give full extension support, but it takes a team to keep up with Ch
 Bowvane itself sends nothing: no account, no telemetry, no sync server. Its network traffic is the sites you visit, your search engine (Google by default, changeable in Settings) and the ad-blocking filter lists.
 
 **Can I go back to Arc?**
-Yes. Bowvane only reads Arc's files; Arc keeps working until The Browser Company switches it off.
+No: The Browser Company switched Arc off on December 22, 2026. Bowvane only ever reads Arc's files, so they stay as they were for any other tool that can use them.
 
 ## Contributing
 
