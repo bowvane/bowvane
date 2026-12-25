@@ -345,3 +345,18 @@ test("raccourcis : ils visent la fenêtre au premier plan", async () => {
   await expect(today()).toHaveText(["Page onglet"]);
   expect(visits("/onglet")).toBe(1);
 });
+
+test("Command Bar : Entrée suit la saisie, même tapée d’un trait", async () => {
+  await open("/un");
+  await open("/deux");
+  await menu(app, "Nouvel onglet…");
+  const overlay = await view(app, "overlay");
+  await expect(overlay.getByTestId("command-result").first()).toBeVisible();
+  // Saisie et Entrée dans le même instant : les résultats affichés sont encore ceux d’avant.
+  await overlay.locator(".command-input").evaluate((el, url) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, url);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  }, `${base}/trois`);
+  await expect(today()).toHaveText(["Page trois", "Page deux", "Page un"]);
+});

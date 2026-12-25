@@ -11,7 +11,7 @@ export const ACTIONS: { action: CommandAction; label: string; keys: string; hint
   { action: "clearToday", label: "Vider Today", keys: "clear today vider archive", hint: "⇧⌘K" },
   { action: "split", label: "Ajouter un Split View", keys: "split view diviser", hint: "⌃⇧=" },
   { action: "closeSplit", label: "Fermer le volet du Split View", keys: "split close fermer", hint: "⌃⇧-" },
-  { action: "littleArc", label: "Nouvelle fenêtre Little Arc", keys: "little arc mini fenetre", hint: "⌥⌘N" },
+  { action: "littleArc", label: "Nouvelle fenêtre Little Bowvane", keys: "little arc mini fenetre", hint: "⌥⌘N" },
   { action: "private", label: "Nouvelle fenêtre privée", keys: "private privee incognito", hint: "⇧⌘N" },
   { action: "copyUrl", label: "Copier l’URL", keys: "copy copier url lien", hint: "⇧⌘C" },
   { action: "copyMarkdown", label: "Copier l’URL en Markdown", keys: "copy markdown lien", hint: "⌥⇧⌘C" },

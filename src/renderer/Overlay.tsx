@@ -46,13 +46,20 @@ function CommandBar({ snap, view }: { snap: Snapshot; view: Extract<OverlayView,
     input.current?.focus();
     input.current?.select();
   }, []);
-  useEffect(() => setSel(0), [results]);
+  // Entrée tapée avant l’arrivée des résultats : elle attend ceux de la saisie, au lieu de lancer les précédents.
+  const enterPending = useRef(false);
+  useEffect(() => {
+    setSel(0);
+    if (enterPending.current && results.query === query) run(0);
+  }, [results]);
   // Accolades : scrollIntoView peut renvoyer une Promise, que React prendrait pour un nettoyage.
   useEffect(() => {
     list.current?.children[sel]?.scrollIntoView({ block: "nearest" });
   }, [sel]);
   const run = (i: number) => {
-    const r = results[i];
+    enterPending.current = results.query !== query;
+    if (enterPending.current) return;
+    const r = results.items[i];
     if (r) send({ type: "commandRun", result: r, replaceCurrent: view.replaceCurrent });
     else if (query.trim()) send({ type: "navigate", input: query, replaceCurrent: view.replaceCurrent });
   };
@@ -67,10 +74,11 @@ function CommandBar({ snap, view }: { snap: Snapshot; view: Extract<OverlayView,
         placeholder="Rechercher, saisir une URL ou une action…"
         onChange={(e) => {
           setQuery(e.target.value);
+          enterPending.current = false;
           send({ type: "commandQuery", query: e.target.value });
         }}
         onKeyDown={(e) => {
-          if (e.key === "ArrowDown") (e.preventDefault(), setSel((s) => Math.min(s + 1, Math.max(0, results.length - 1))));
+          if (e.key === "ArrowDown") (e.preventDefault(), setSel((s) => Math.min(s + 1, Math.max(0, results.items.length - 1))));
           if (e.key === "ArrowUp") (e.preventDefault(), setSel((s) => Math.max(s - 1, 0)));
           if (e.key === "Enter") run(sel);
           if (e.key === "Escape") close();
@@ -78,7 +86,7 @@ function CommandBar({ snap, view }: { snap: Snapshot; view: Extract<OverlayView,
       />
       </div>
       <div className="results" ref={list}>
-        {results.map((r, i) => (
+        {results.items.map((r, i) => (
           <div key={i} className={`result ${i === sel ? "sel" : ""}`} onMouseEnter={() => setSel(i)} onClick={() => run(i)} data-testid="command-result">
             <span className="result-icon">
               {r.kind === "action" ? <Icon name="bolt" /> : <Favicon src={resultUrl(snap, r) ? faviconFor(snap, resultUrl(snap, r)!) : null} title={r.title} />}

@@ -41,6 +41,12 @@ export interface DownloadEntry {
   state: "progressing" | "completed" | "cancelled" | "interrupted";
 }
 
+/** Résultats de la Command Bar, avec la saisie à laquelle ils répondent. */
+export interface CommandResults {
+  query: string;
+  items: CommandResult[];
+}
+
 export interface Snapshot {
   state: Pick<State, "spaces" | "activeSpaceId" | "items" | "activeTabBySpace" | "rules" | "boosts" | "settings">;
   runtime: Record<string, TabRuntime>;
@@ -123,7 +129,7 @@ export interface BowvaneApi {
   send(c: ChromeCommand): void;
   onSnapshot(cb: (s: Snapshot) => void): void;
   onLittle(cb: (s: LittleSnapshot) => void): void;
-  onCommandResults(cb: (r: CommandResult[]) => void): void;
+  onCommandResults(cb: (r: CommandResults) => void): void;
   onFindResult(cb: (r: { active: number; total: number }) => void): void;
   panelData(): Promise<PanelData>;
 }

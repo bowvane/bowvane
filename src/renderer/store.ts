@@ -1,6 +1,5 @@
 import { create } from "zustand";
-import type { CommandResult } from "../core/commandBar";
-import type { ChromeCommand, BowvaneApi, LittleSnapshot, Snapshot } from "../shared/ipc";
+import type { ChromeCommand, BowvaneApi, CommandResults, LittleSnapshot, Snapshot } from "../shared/ipc";
 
 declare global {
   interface Window {
@@ -12,7 +11,7 @@ declare global {
 interface UiStore {
   snap: Snapshot | null;
   little: LittleSnapshot | null;
-  results: CommandResult[];
+  results: CommandResults;
   find: { active: number; total: number };
   renaming: string | null;
   setRenaming: (id: string | null) => void;
@@ -21,7 +20,7 @@ interface UiStore {
 export const useUi = create<UiStore>((set) => ({
   snap: null,
   little: null,
-  results: [],
+  results: { query: "", items: [] },
   find: { active: 0, total: 0 },
   renaming: null,
   setRenaming: (renaming) => set({ renaming }),
