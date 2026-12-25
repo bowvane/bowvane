@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { arcSidebarFixture } from "../core/fixtures";
-import { menu, page, view } from "./helpers";
+import { menu, page, quit, view } from "./helpers";
 
 let server: Server;
 let base = "";
@@ -171,7 +171,7 @@ test("parcours principal : import Arc, Command Bar, épingler, Spaces, Split, ar
   await sidebar.evaluate((host) => window.bowvane.send({ type: "saveBoost", boost: { id: "b1", host, css: "#h { color: rgb(255, 0, 0) !important; }", js: "", zapped: [], enabled: true } }), "127.0.0.1");
   await expect.poll(() => alpha.locator("#h").evaluate((el) => getComputedStyle(el).color)).toBe("rgb(255, 0, 0)");
 
-  await app.close();
+  await quit(app);
 
   // 10. Relance : l’état est restauré, sans réimport.
   app = await launch();
@@ -180,7 +180,7 @@ test("parcours principal : import Arc, Command Bar, épingler, Spaces, Split, ar
   await expect(sidebar.getByTestId("pinned")).toContainText("Page alpha");
   await expect(sidebar.getByTestId("space-dots").locator(".dot:not(.add)")).toHaveCount(3);
   await expect(sidebar.getByTestId("toast")).toHaveCount(0);
-  await app.close();
+  await quit(app);
 });
 
 test("extensions d’Arc : import, menu de contrôle du site, épinglage, script de contenu, popup", async () => {
@@ -240,5 +240,5 @@ test("extensions d’Arc : import, menu de contrôle du site, épinglage, script
   });
   await expect.poll(() => app.windows().some((w) => w.url().startsWith("chrome-extension://"))).toBe(false);
 
-  await app.close();
+  await quit(app);
 });

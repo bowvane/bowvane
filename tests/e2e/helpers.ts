@@ -47,3 +47,14 @@ export async function answerDialogs(app: ElectronApplication, response: number):
   }, response);
   return () => app.evaluate(() => (globalThis as unknown as { asked: string[] }).asked);
 }
+
+/**
+ * Quitte comme le ferait le menu. app.close() exécute app.quit() par le débogueur, qui peut interrompre
+ * l’app au milieu d’une fonction : la fenêtre disparaît alors sous ses pieds, ce qui n’arrive jamais en vrai.
+ */
+export async function quit(app: ElectronApplication): Promise<void> {
+  const closed = app.waitForEvent("close");
+  // L’app peut disparaître avant d’avoir répondu.
+  await app.evaluate(({ app: a }) => void setImmediate(() => a.quit())).catch(() => undefined);
+  await closed;
+}

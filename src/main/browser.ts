@@ -50,7 +50,6 @@ export class Bowvane {
   private overlayView: OverlayView = { kind: "none" };
   private overlaySeq = 0;
   private toast: Snapshot["toast"] = null;
-  private quitting = false;
   private littles = new Set<LittleWindow>();
   private downloads: DownloadEntry[] = [];
   private sessions = new Map<string, Electron.Session>();
@@ -113,7 +112,6 @@ export class Bowvane {
     this.chrome.webContents.on("did-finish-load", () => this.push());
     this.overlay.webContents.on("did-finish-load", () => this.push());
     this.win.on("resize", () => this.layout());
-    this.win.on("close", () => (this.quitting = true));
     this.win.on("closed", () => app.quit());
     nativeTheme.on("updated", () => this.push());
     this.overlay.webContents.on("before-input-event", (e, input) => {
@@ -137,7 +135,6 @@ export class Bowvane {
 
   /** Écrit l’état tout de suite (fermeture de l’app) au lieu d’attendre l’écriture différée. */
   flush(): void {
-    this.quitting = true;
     saveState(this.state);
     writeJson("favicons.json", this.faviconsInUse(Infinity));
   }
@@ -358,7 +355,7 @@ export class Bowvane {
       this.pushSoon();
     });
     // Une page adoptée peut se fermer elle-même (window.close(), fin d’une connexion) ; à la fermeture de l’app, l’onglet reste.
-    wc.once("destroyed", () => !this.quitting && this.views.get(id) === view && this.close(id));
+    wc.once("destroyed", () => !this.win.isDestroyed() && this.views.get(id) === view && this.close(id));
     if (!created) wc.loadURL(t.url).catch(() => undefined);
     return view;
   }
@@ -442,9 +439,11 @@ export class Bowvane {
   }
 
   push(): void {
+    // Une page peut finir de charger après la fermeture : toucher la fenêtre détruite affichait une boîte d’erreur.
+    if (this.win.isDestroyed()) return;
     const snap = this.snapshot();
     this.win.setBackgroundColor(this.background());
-    for (const v of [this.chrome, this.overlay]) if (!v.webContents.isDestroyed()) v.webContents.send("snapshot", snap);
+    for (const v of [this.chrome, this.overlay]) v.webContents.send("snapshot", snap);
     for (const l of this.littles) l.push();
   }
 

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { answerDialogs, menu, page, view } from "./helpers";
+import { answerDialogs, menu, page, quit, view } from "./helpers";
 
 // Ce que Bowvane laisse faire aux sites : chaque test part d’un profil neuf et d’un serveur local.
 let server: Server;
@@ -57,7 +57,7 @@ test.beforeEach(async () => {
   sidebar = await view(app, "sidebar");
 });
 test.afterEach(async () => {
-  await app.close();
+  await quit(app);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -93,7 +93,7 @@ test("autorisations : rien n’est accordé sans réponse, la réponse est reten
   expect(await asked()).toHaveLength(1);
 
   // La réponse survit au redémarrage, et se change dans le menu du site.
-  await app.close();
+  await quit(app);
   app = await launch();
   sidebar = await view(app, "sidebar");
   const again = await open("/visio");
@@ -127,7 +127,7 @@ test("icônes : copiées par l’onglet, jamais rechargées par l’interface", 
   // Au démarrage, les sites des onglets non chargés ne reçoivent aucune requête.
   await sidebar.evaluate(() => window.bowvane.send({ type: "action", action: "pin" }));
   await open("/dernier");
-  await app.close();
+  await quit(app);
   requests = [];
   app = await launch();
   sidebar = await view(app, "sidebar");
