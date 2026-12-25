@@ -1,4 +1,4 @@
-import { app, BaseWindow, clipboard, dialog, Menu, type MenuItemConstructorOptions, nativeTheme, screen, session, shell, WebContentsView, type WebContents } from "electron";
+import { app, BaseWindow, clipboard, dialog, Menu, type MenuItemConstructorOptions, nativeImage, nativeTheme, screen, session, shell, WebContentsView, type WebContents } from "electron";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, parse } from "node:path";
@@ -20,8 +20,23 @@ import { arcSidebarPath, debounce, loadState, readJson, saveState, writeJson } f
 
 const PAD = 10;
 const GAP = 8;
+/** Taille maximale d’une icône de site gardée telle quelle. */
+const ICON_MAX = 32_768;
 const ids = () => randomUUID();
 const NEW_TAB_URL = "https://www.google.com/";
+
+/** Icône de site prête à afficher (data URL) : une grande image est réduite, un format non lu (ICO, SVG) gardé s’il est petit. */
+async function fetchIcon(url: string, ses: Electron.Session): Promise<string | null> {
+  if (url.startsWith("data:image/")) return url.length <= ICON_MAX ? url : null;
+  if (!/^https?:/.test(url)) return null;
+  const res = await ses.fetch(url);
+  const type = res.headers.get("content-type")?.split(";")[0] ?? "";
+  if (!res.ok || !/^image\//.test(type || "image/x-icon")) return null;
+  const data = Buffer.from(await res.arrayBuffer());
+  const image = nativeImage.createFromBuffer(data);
+  if (image.getSize().width > 32) return image.resize({ width: 32, height: 32, quality: "best" }).toDataURL();
+  return data.length <= ICON_MAX ? `data:${type || "image/x-icon"};base64,${data.toString("base64")}` : null;
+}
 
 export class Bowvane {
   state: State;
@@ -47,7 +62,7 @@ export class Bowvane {
     window: () => BaseWindow.getFocusedWindow() ?? this.win,
   });
   private readonly save = debounce(() => saveState(this.state), 400, 5000);
-  private readonly saveIcons = debounce(() => writeJson("favicons.json", this.favicons), 2000);
+  private readonly saveIcons = debounce(() => writeJson("favicons.json", this.faviconsInUse(Infinity)), 2000);
   private readonly pushSoon = debounce(() => this.push(), 16);
 
   constructor(private rendererUrl: (view: string) => string) {
@@ -111,6 +126,8 @@ export class Bowvane {
     const active = this.activeTab();
     if (active) this.activate(active.id);
     else this.layout();
+    // Avant, le fichier gardait l’adresse des icônes : elles sont converties une fois.
+    for (const [host, url] of Object.entries(this.faviconsInUse(300))) if (/^https?:/.test(url)) void this.storeFavicon(host, url, this.sessionFor("default"));
     if (notice) this.notify(notice, 12_000);
     else if (firstImport) this.notify(firstImport);
   }
@@ -118,7 +135,7 @@ export class Bowvane {
   /** Écrit l’état tout de suite (fermeture de l’app) au lieu d’attendre l’écriture différée. */
   flush(): void {
     saveState(this.state);
-    writeJson("favicons.json", this.favicons);
+    writeJson("favicons.json", this.faviconsInUse(Infinity));
   }
 
   // ——— lecture de l’état ———
@@ -189,6 +206,31 @@ export class Bowvane {
     }
     if (n) this.saveIcons();
     return n;
+  }
+
+  private faviconSources = new Map<string, string>();
+  /**
+   * Garde une copie de l’icône, prise dans la session de l’onglet. L’interface ne charge jamais une adresse de site :
+   * elle le ferait hors du profil de l’onglet, et préviendrait chaque site épinglé à chaque ouverture de l’app.
+   */
+  private async storeFavicon(host: string, url: string, ses: Electron.Session): Promise<void> {
+    if (this.faviconSources.get(host) === url) return;
+    this.faviconSources.set(host, url);
+    // Panne de réseau : un prochain passage sur le site réessaiera.
+    const icon = await fetchIcon(url, ses).catch(() => (this.faviconSources.delete(host), null));
+    // Icône introuvable : celle déjà connue, ou la lettre de repli, reste affichée.
+    if (!icon || this.favicons[host] === icon) return;
+    this.favicons[host] = icon;
+    this.saveIcons();
+    this.pushSoon();
+  }
+
+  /** Icônes des sites encore présents : `recent` limite l’historique pris en compte. */
+  private faviconsInUse(recent: number): Record<string, string> {
+    const s = this.state;
+    const urls = [...s.items.flatMap((i) => (isTab(i) ? [i.url, i.pinnedUrl ?? ""] : [])), ...s.history.slice(0, recent).map((v) => v.url)];
+    const hosts = new Set(urls.map(hostOf));
+    return Object.fromEntries(Object.entries(this.favicons).filter(([host]) => hosts.has(host)));
   }
 
   private space() {
@@ -275,11 +317,7 @@ export class Bowvane {
     wc.on("page-title-updated", (_e, title) => this.commit(S.updateTitle(this.state, id, title)));
     wc.on("page-favicon-updated", (_e, icons) => {
       const host = hostOf(wc.getURL());
-      if (host && icons[0] && this.favicons[host] !== icons[0]) {
-        this.favicons[host] = icons[0];
-        this.saveIcons();
-        this.pushSoon();
-      }
+      if (host && icons[0]) void this.storeFavicon(host, icons[0], wc.session);
     });
     wc.on("did-start-loading", () => ((r.loading = true), this.pushSoon()));
     wc.on("did-stop-loading", () => ((r.loading = false), this.pushSoon()));
@@ -387,7 +425,7 @@ export class Bowvane {
     return {
       state: { spaces, activeSpaceId, items, activeTabBySpace, rules, boosts, settings },
       runtime: Object.fromEntries(this.runtime),
-      favicons: this.favicons,
+      favicons: this.faviconsInUse(300),
       split: this.splits.get(activeSpaceId) ?? null,
       sidebarVisible: this.sidebarVisible,
       sidebarFloating: this.sidebarFloating,

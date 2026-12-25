@@ -11,12 +11,22 @@ let base = "";
 let dir = "";
 let app: ElectronApplication;
 let sidebar: Page;
+let requests: string[] = [];
+
+const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const HTML: Record<string, string> = {
+  "/icone-absente": `<title>Sans icône</title><link rel="icon" href="/404.png">`,
+  "/icone": `<title>Avec icône</title><link rel="icon" href="/pixel.png">`,
+};
 
 test.beforeAll(async () => {
   server = createServer((req, res) => {
+    requests.push(req.url ?? "");
+    if (req.url === "/404.png") return void res.writeHead(404).end();
+    if (req.url === "/pixel.png") return void res.setHeader("content-type", "image/png").end(PIXEL);
     const name = (req.url ?? "/").slice(1) || "home";
     res.setHeader("content-type", "text/html; charset=utf-8");
-    res.end(`<!doctype html><title>Page ${name}</title><h1 id="h">${name}</h1>`);
+    res.end(`<!doctype html>${HTML[req.url ?? ""] ?? `<title>Page ${name}</title><h1 id="h">${name}</h1>`}`);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const addr = server.address();
@@ -31,6 +41,7 @@ const launch = () =>
   });
 
 test.beforeEach(async () => {
+  requests = [];
   dir = mkdtempSync(join(tmpdir(), "bowvane-sites-"));
   app = await launch();
   sidebar = await view(app, "sidebar");
@@ -89,4 +100,25 @@ test("autorisations : ouvrir une autre application demande l’accord", async ()
   const asked = await answerDialogs(app, 1);
   await site.evaluate(() => void (location.href = "zoommtg://reunion"));
   await expect.poll(asked).toEqual([`${base} veut ouvrir une autre application (zoommtg:)`]);
+});
+
+test("icônes : copiées par l’onglet, jamais rechargées par l’interface", async () => {
+  const site = await open("/icone-absente");
+  const icon = sidebar.getByTestId("tab-today").locator(".favicon");
+  await expect(icon).toHaveText("S");
+  // Une icône introuvable ne condamne pas la ligne : la suivante s’affiche.
+  await site.goto(`${base}/icone`);
+  await expect(icon).toHaveAttribute("src", /^data:image\/png;base64,/);
+  expect(requests.filter((r) => r === "/pixel.png")).toHaveLength(1);
+
+  // Au démarrage, les sites des onglets non chargés ne reçoivent aucune requête.
+  await sidebar.evaluate(() => window.bowvane.send({ type: "action", action: "pin" }));
+  await open("/dernier");
+  await app.close();
+  requests = [];
+  app = await launch();
+  sidebar = await view(app, "sidebar");
+  await page(app, `${base}/dernier`);
+  await expect(sidebar.getByTestId("tab-pinned").locator(".favicon")).toHaveAttribute("src", /^data:/);
+  expect(requests.filter((r) => r !== "/dernier")).toEqual(["/favicon.ico"]);
 });
