@@ -1157,7 +1157,7 @@ export class Bowvane {
       case "clearToday": return this.clearToday();
       case "openOverlay": return this.openOverlay(c.view);
       case "closeOverlay": return this.closeOverlay();
-      case "commandQuery": return sender.send("commandResults", this.commandResults(c.query));
+      case "commandQuery": return sender.send("commandResults", { query: c.query, items: this.commandResults(c.query) });
       case "commandRun": return this.runResult(c.result, c.replaceCurrent);
       case "action": return this.action(c.action);
       case "peekExpand": {
