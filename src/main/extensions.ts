@@ -44,7 +44,7 @@ function readJsonFile(p: string): unknown {
 }
 
 /**
- * Copie les extensions activées dans Arc (une copie, pas un lien : Arc disparaît le 22/12).
+ * Copie les extensions activées dans Arc (une copie, pas un lien : Arc est arrêté depuis le 22/12/2026, son dossier peut disparaître).
  * `_metadata` est exclu : Electron refuse de charger un dossier dont un nom commence par « _ » hors `_locales`.
  */
 export function importArcExtensions(arcSidebar: string): number {
