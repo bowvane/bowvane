@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CommandAction, CommandResult } from "../core/commandBar";
 import { downloadStatus } from "../core/downloads";
 import type { Appearance, Boost, Rule, Settings, Space, TabItem } from "../core/model";
+import { hostMatches, hostOf } from "../core/url";
 import type { OverlayView, PanelData, Snapshot } from "../shared/ipc";
 import { Favicon } from "./Favicon";
 import { ExtIcon, Icon, type IconName } from "./Icon";
@@ -311,7 +312,7 @@ function BoostEditor({ data }: { data: PanelData }) {
         {b.zapped.length === 0 && <span className="muted">Aucun.</span>}
       </div>
       <div className="actions">
-        <button onClick={() => send({ type: "action", action: "zap" })}>Zap un élément</button>
+        <button onClick={() => send({ type: "saveBoost", boost: b, zap: true })}>Zap un élément</button>
         <span className="grow" />
         <button onClick={close}>Annuler</button>
         <button className="primary" onClick={() => (send({ type: "saveBoost", boost: b }), close())}>Enregistrer et recharger</button>
@@ -361,13 +362,8 @@ const PERMISSION_ICONS: Record<string, IconName> = { camera: "camera", microphon
 function SiteControls({ snap, view }: { snap: Snapshot; view: Extract<OverlayView, { kind: "site" }> }) {
   const s = snap.state;
   const tab = s.items.find((i): i is TabItem => i.kind === "tab" && i.id === s.activeTabBySpace[s.activeSpaceId]);
-  let host = "";
-  try {
-    host = tab ? new URL(tab.url).hostname.replace(/^www\./, "") : "";
-  } catch {
-    host = "";
-  }
-  const boost = host ? s.boosts.find((b) => b.host === host) : undefined;
+  const host = tab ? hostOf(tab.url) : "";
+  const boost = host ? s.boosts.find((b) => hostMatches(host, b.host)) : undefined;
   const left = Math.max(8, Math.min(view.x - SITE_WIDTH / 2, window.innerWidth - SITE_WIDTH - 8));
   const run = (action: CommandAction) => {
     close();

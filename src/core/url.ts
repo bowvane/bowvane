@@ -37,6 +37,9 @@ export function hostOf(url: string): string {
   }
 }
 
+/** Une règle posée sur un site vaut aussi pour ses sous-domaines, jamais pour un domaine qui finit pareil. */
+export const hostMatches = (host: string, rule: string): boolean => host === rule || host.endsWith(`.${rule}`);
+
 const registrable = (host: string) => host.split(".").slice(-2).join(".");
 
 /** Peek : un lien qui quitte le site d’un favori s’ouvre en aperçu, sauf les pages de connexion. */

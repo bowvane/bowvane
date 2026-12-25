@@ -12,7 +12,7 @@ import { originOf } from "../core/permissions";
 import { freeName } from "../core/downloads";
 import * as S from "../core/store";
 import { errorPage } from "../core/errorPage";
-import { hostOf, newWindowTarget, shouldPeek, toNavigableUrl } from "../core/url";
+import { hostMatches, hostOf, newWindowTarget, shouldPeek, toNavigableUrl } from "../core/url";
 import type { ChromeCommand, DownloadEntry, OverlayView, PanelData, Snapshot, TabRuntime } from "../shared/ipc";
 import { applyBoosts, AUTO_PIP_SCRIPT, capturePage, EXIT_PIP_SCRIPT, setAdblock, ZAP_SCRIPT } from "./features";
 import { extensionsFor, importArcExtensions, loadAllExtensions, partitionFor, pinExtension, pinnedFor } from "./extensions";
@@ -843,16 +843,20 @@ export class Bowvane {
     return this.state.boosts.find((b) => b.host === host) ?? { id: ids(), host, css: "", js: "", zapped: [], enabled: true };
   }
 
-  saveBoost(b: Boost): void {
+  saveBoost(b: Boost, zap = false): void {
     const others = this.state.boosts.filter((x) => x.id !== b.id);
     this.commit({ ...this.state, boosts: [...others, b] });
-    for (const v of this.views.values()) if (hostOf(v.webContents.getURL()).endsWith(b.host)) v.webContents.reload();
+    // Recharger ferait disparaître la page sous le pointeur au moment de choisir l’élément.
+    if (zap) return void this.zap();
+    for (const v of this.views.values()) if (hostMatches(hostOf(v.webContents.getURL()), b.host)) v.webContents.reload();
   }
 
   private async zap(): Promise<void> {
     const t = this.activeTab();
     const wc = this.activeContents();
     if (!t || !wc) return;
+    // Depuis l’éditeur de Boost, le panneau recouvre la page à cliquer.
+    if (this.overlayView.kind !== "none") this.closeOverlay();
     this.notify("Zap : clique sur l’élément à masquer (Échap pour annuler)");
     wc.focus();
     const selector: unknown = await wc.executeJavaScript(ZAP_SCRIPT, true).catch(() => null);
@@ -1189,7 +1193,7 @@ export class Bowvane {
         return;
       }
       case "saveRules": return this.commit({ ...this.state, rules: c.rules });
-      case "saveBoost": return this.saveBoost(c.boost);
+      case "saveBoost": return this.saveBoost(c.boost, c.zap);
       case "deleteBoost": return this.commit({ ...this.state, boosts: this.state.boosts.filter((b) => b.id !== c.id) });
       case "setSitePermission": {
         const t = this.activeTab();

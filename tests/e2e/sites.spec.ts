@@ -29,6 +29,7 @@ const HTML: Record<string, string> = {
   "/pub-separe": `<title>Page propre</title><script src="/pub.js"></script>`,
   "/formulaire": `<title>Formulaire</title><input id="i"><a href="/ailleurs">x</a><script>addEventListener("beforeunload", (e) => i.value && e.preventDefault())</script>`,
   "/fichiers": `<title>Fichiers</title><a id="ici" href="/export.csv">x</a><a id="onglet" target="_blank" href="/export.csv">x</a>`,
+  "/bandeau": `<title>Bandeau</title><div id="cookies" style="height:80px">Acceptez tout</div><p id="texte">Article</p>`,
   "/figee": `<title>Figée</title><script>addEventListener("beforeunload", () => {})</script>`,
   "/ferme": `<title>Se ferme</title><button onclick="window.close()">x</button>`,
   "/icone": `<title>Avec icône</title><link rel="icon" href="/pixel.png">`,
@@ -359,4 +360,25 @@ test("Command Bar : Entrée suit la saisie, même tapée d’un trait", async ()
     el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   }, `${base}/trois`);
   await expect(today()).toHaveText(["Page trois", "Page deux", "Page un"]);
+});
+
+test("Zap depuis l’éditeur de Boost : la page est accessible, la saisie gardée, le menu du site le montre", async () => {
+  const www = base.replace("127.0.0.1", "www.localhost");
+  await sidebar.evaluate((u) => window.bowvane.send({ type: "newTab", url: u }), `${www}/bandeau`);
+  const site = await page(app, `${www}/bandeau`);
+  await sidebar.evaluate(() => window.bowvane.send({ type: "action", action: "boost" }));
+  const overlay = await view(app, "overlay");
+  await overlay.locator("textarea").first().fill("#texte { color: rgb(1, 2, 3); }");
+  await overlay.getByText("Zap un élément").click();
+  await expect(overlay.getByTestId("boost-editor")).toHaveCount(0);
+  await site.locator("#cookies").click();
+  await expect(site.locator("#cookies")).toBeHidden();
+
+  await site.reload();
+  await expect(site.locator("#cookies")).toBeHidden();
+  await expect(site.locator("#texte")).toHaveCSS("color", "rgb(1, 2, 3)");
+  await sidebar.getByTestId("site-controls-button").click();
+  await expect(overlay.getByTestId("site-controls")).toContainText("Éléments masqués");
+  await overlay.getByText("Réafficher").click();
+  await expect(site.locator("#cookies")).toBeVisible();
 });

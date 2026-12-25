@@ -4,9 +4,11 @@ import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Boost } from "../core/model";
+import { hostMatches } from "../core/url";
 
 export function boostCss(b: Boost): string {
-  const zap = b.zapped.length ? `${b.zapped.join(",\n")} { display: none !important; }` : "";
+  // Une règle par élément : dans une liste, un seul sélecteur invalide les annulerait tous.
+  const zap = b.zapped.map((selector) => `${selector} { display: none !important; }`).join("\n");
   return `${b.css}\n${zap}`;
 }
 
@@ -19,7 +21,7 @@ export async function applyBoosts(wc: WebContents, boosts: Boost[]): Promise<voi
     return;
   }
   for (const b of boosts) {
-    if (!b.enabled || !(host === b.host || host.endsWith(`.${b.host}`))) continue;
+    if (!b.enabled || !hostMatches(host, b.host)) continue;
     const css = boostCss(b).trim();
     if (css) await wc.insertCSS(css).catch(() => undefined);
     if (b.js.trim()) await wc.executeJavaScript(`try{${b.js}\n}catch(e){console.error("Boost",e)}`).catch(() => undefined);
