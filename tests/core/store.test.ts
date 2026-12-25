@@ -164,3 +164,37 @@ describe("reprise des thèmes Arc pour un profil antérieur", () => {
     expect(next.spaces[1]).toMatchObject({ title: "Mien", color: "#123456", appearance: "dark" });
   });
 });
+
+describe("onglet affiché de chaque Space", () => {
+  function deux() {
+    const { s, space } = base();
+    let st = createSpace(s, ids, "Client");
+    const client = st.spaces[1]!.id;
+    st = newTab(st, ids, space, "https://a.b/", 1);
+    const id = st.items.at(-1)!.id;
+    return { st: setActiveTab(st, id, 1), space, client, id };
+  }
+
+  it("n’est plus celui parti dans un autre Space", () => {
+    const { st, space, client, id } = deux();
+    const moved = moveItem(st, id, { zone: "today", parentId: null, index: 0, spaceId: client });
+    expect(moved.activeTabBySpace[space]).toBeNull();
+  });
+  it("suit un dossier déplacé avec son contenu", () => {
+    const { st, space, client, id } = deux();
+    let next = createFolder(st, ids, space, null, "Dossier");
+    const folder = next.items.at(-1)!.id;
+    next = moveItem(next, id, { zone: "pinned", parentId: folder, index: 0 });
+    expect(next.activeTabBySpace[space]).toBe(id);
+    next = moveItem(next, folder, { zone: "pinned", parentId: null, index: 0, spaceId: client });
+    expect(next.activeTabBySpace[space]).toBeNull();
+  });
+  it("reste un favori, commun à tous les Spaces, jusqu’à ce qu’il soit retiré des favoris", () => {
+    const { st, space, client, id } = deux();
+    let next = toggleFavorite(st, id);
+    next = setActiveTab({ ...next, activeSpaceId: client }, id, 2);
+    expect(next.activeTabBySpace).toEqual({ [space]: id, [client]: id });
+    next = toggleFavorite(next, id);
+    expect(next.activeTabBySpace).toEqual({ [space]: null, [client]: id });
+  });
+});

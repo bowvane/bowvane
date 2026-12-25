@@ -321,9 +321,10 @@ export function Sidebar() {
                   onDragOver={(e) => (allowDrop(e), setHoverSpace(sp.id))}
                   onDragLeave={() => setHoverSpace(null)}
                   onDrop={(e) => {
-                    const id = e.dataTransfer.getData(DRAG);
+                    const item = state.items.find((it) => it.id === e.dataTransfer.getData(DRAG));
                     setHoverSpace(null);
-                    if (id) send({ type: "move", id, to: { zone: "today", parentId: null, index: 1e9, spaceId: sp.id } });
+                    // Un onglet épinglé ou un dossier le reste ; seul un favori, commun à tous les Spaces, devient un onglet du jour.
+                    if (item) send({ type: "move", id: item.id, to: { zone: item.zone === "favorites" ? "today" : item.zone, parentId: null, index: 1e9, spaceId: sp.id } });
                   }}
                 >
                   {sp.icon || <span className="swatch" style={{ background: sp.color ?? "currentColor" }} />}

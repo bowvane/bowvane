@@ -137,13 +137,21 @@ export function togglePin(s: State, id: string): State {
   });
 }
 
+/** Un Space ne peut pas garder comme onglet affiché un onglet parti dans un autre Space. */
+function withoutForeignActive(s: State): State {
+  const home = new Map(s.items.map((i) => [i.id, i.spaceId]));
+  const kept = (spaceId: string, id: string | null) => (id && [null, spaceId].includes(home.get(id) ?? null) ? id : null);
+  return { ...s, activeTabBySpace: Object.fromEntries(Object.entries(s.activeTabBySpace).map(([sp, id]) => [sp, kept(sp, id)])) };
+}
+
 export function toggleFavorite(s: State, id: string): State {
-  return patch(s, id, (i) => {
+  const next = patch(s, id, (i) => {
     if (!isTab(i)) return i;
     if (i.zone !== "favorites") return { ...i, zone: "favorites", spaceId: null, parentId: null, pinnedUrl: i.pinnedUrl ?? i.url };
     const { pinnedUrl: _p, ...rest } = i;
     return { ...rest, zone: "today", spaceId: s.activeSpaceId };
   });
+  return withoutForeignActive(next);
 }
 
 export function resetToPinnedUrl(s: State, id: string): State {
@@ -272,9 +280,9 @@ export function moveItem(s: State, id: string, to: Destination): State {
   const items = [...rest.slice(0, at), moved, ...rest.slice(at)];
   if (moved.kind === "folder" && moved.spaceId !== item.spaceId) {
     const desc = new Set(items.filter((i) => isDescendant(s, i.parentId, id)).map((i) => i.id));
-    return { ...s, items: items.map((i) => (desc.has(i.id) ? { ...i, spaceId: moved.spaceId } : i)) };
+    return withoutForeignActive({ ...s, items: items.map((i) => (desc.has(i.id) ? { ...i, spaceId: moved.spaceId } : i)) });
   }
-  return { ...s, items };
+  return withoutForeignActive({ ...s, items });
 }
 
 export function childrenOf(s: State, spaceId: string | null, zone: Zone, parentId: string | null): Item[] {
