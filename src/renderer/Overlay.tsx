@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CommandAction, CommandResult } from "../core/commandBar";
+import { downloadStatus } from "../core/downloads";
 import type { Appearance, Boost, Rule, Settings, Space, TabItem } from "../core/model";
 import type { OverlayView, PanelData, Snapshot } from "../shared/ipc";
 import { Favicon } from "./Favicon";
@@ -146,9 +147,7 @@ function Downloads({ data }: { data: PanelData }) {
       {data.downloads.map((d) => (
         <div key={d.id} className="list-row" onClick={() => send({ type: "showDownload", id: d.id })}>
           <span className="grow">{d.filename}</span>
-          <span className="muted">
-            {d.state === "progressing" ? `${Math.round((100 * d.receivedBytes) / Math.max(1, d.totalBytes))} %` : d.state === "completed" ? "Afficher dans le Finder" : d.state}
-          </span>
+          <span className="muted">{downloadStatus(d)}</span>
         </div>
       ))}
       {data.downloads.length === 0 && <p className="muted">Aucun téléchargement pendant cette session.</p>}
