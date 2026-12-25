@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   archiveStale, clearToday, closeTab, createFolder, createSpace, emptyState, newTab, renameTab,
-  restoreClosed, setActiveTab, togglePin, toggleFavorite, resetToPinnedUrl, recordVisit, moveItem, deleteSpace, adoptArcThemes,
+  restoreClosed, setActiveTab, togglePin, toggleFavorite, resetToPinnedUrl, recordVisit, moveItem, deleteSpace, replaceSpaces, adoptArcThemes,
 } from "../../src/core/store";
 import type { State, TabItem } from "../../src/core/model";
 
@@ -196,5 +196,35 @@ describe("onglet affiché de chaque Space", () => {
     expect(next.activeTabBySpace).toEqual({ [space]: id, [client]: id });
     next = toggleFavorite(next, id);
     expect(next.activeTabBySpace).toEqual({ [space]: null, [client]: id });
+  });
+});
+
+describe("règles d’ouverture des liens", () => {
+  const rule = (id: string, spaceId: string) => ({ id, match: `${id}.fr`, target: { kind: "space" as const, spaceId } });
+
+  it("suivent les Spaces de même titre après un nouvel import d’Arc", () => {
+    const { s, space } = base();
+    const old = createSpace(s, ids, "Supprimé dans Arc");
+    const [little] = s.rules;
+    const st = {
+      ...old,
+      rules: [little!, rule("a", space), rule("b", old.spaces[1]!.id)],
+      archive: [{ url: "https://a.b/", title: "", spaceId: space, archivedAt: 1 }],
+      history: [{ url: "https://a.b/", title: "", visitedAt: 1 }],
+    };
+    const imported = createSpace(emptyState(ids), ids, "Nouveau");
+    const next = replaceSpaces(st, imported);
+    const perso = imported.spaces[0]!.id;
+    expect(perso).not.toBe(space);
+    expect(next.spaces).toBe(imported.spaces);
+    expect(next.rules).toEqual([little, rule("a", perso)]);
+    expect(next.archive[0]!.spaceId).toBe(perso);
+    expect(next.history).toBe(st.history);
+  });
+  it("disparaissent avec le Space qu’elles visaient", () => {
+    const { s, space } = base();
+    const st = createSpace(s, ids, "B");
+    const next = deleteSpace({ ...st, rules: [...s.rules, rule("a", space)] }, space, 1);
+    expect(next.rules).toEqual(s.rules);
   });
 });

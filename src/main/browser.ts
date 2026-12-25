@@ -1013,7 +1013,7 @@ export class Bowvane {
       await loadAllExtensions();
       for (const id of [...this.views.keys()]) this.destroyView(id);
       this.splits.clear();
-      this.commit({ ...state, history: this.state.history, archive: this.state.archive, rules: this.state.rules, boosts: this.state.boosts, permissions: this.state.permissions, settings: this.state.settings });
+      this.commit(S.replaceSpaces(this.state, state));
       this.layout();
       const skipped = Object.entries(report.skipped).map(([k, n]) => `${n} ${k}`).join(", ");
       this.notify(`Importé : ${report.spaces} Spaces, ${report.pinnedTabs} épinglés, ${report.folders} dossiers, ${report.favorites} favoris${skipped ? ` (ignorés : ${skipped})` : ""}`);
