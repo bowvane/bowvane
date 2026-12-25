@@ -1,5 +1,5 @@
 import { app } from "electron";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { State } from "../core/model";
@@ -24,9 +24,41 @@ export function writeJson(name: string, value: unknown): void {
   renameSync(tmp, file(name));
 }
 
-export function loadState(): State | null {
-  const s = readJson<State>("state.json");
-  return s && s.version === 1 && Array.isArray(s.spaces) && s.spaces.length > 0 ? s : null;
+const STATE = "state.json";
+const BACKUP = "state.backup.json";
+const BACKUP_EVERY = 3_600_000;
+
+function readState(name: string): State | null {
+  const s = readJson<State>(name);
+  return s && s.version === 1 && Array.isArray(s.spaces) && s.spaces.length > 0 && Array.isArray(s.items) ? s : null;
+}
+
+export interface LoadedState {
+  /** null : premier lancement, ou rien de récupérable. */
+  state: State | null;
+  /** Message à montrer quand le fichier principal n’a pas pu être lu. */
+  notice: string | null;
+}
+
+/**
+ * Lit l’état. Un fichier illisible, ou écrit par une version plus récente, n’est jamais écrasé :
+ * il est mis de côté sous un autre nom, et la dernière copie de secours prend sa place.
+ */
+export function loadState(): LoadedState {
+  if (!existsSync(file(STATE))) return { state: null, notice: null };
+  const state = readState(STATE);
+  if (state) return { state, notice: null };
+  const aside = `state.illisible-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+  renameSync(file(STATE), file(aside));
+  const backup = readState(BACKUP);
+  return { state: backup, notice: `${backup ? "État illisible : dernière sauvegarde reprise" : "État illisible"}. L’ancien fichier est gardé (${aside})` };
+}
+
+/** Enregistre l’état et garde, au plus une fois par heure, une copie du dernier fichier valide. */
+export function saveState(state: State): void {
+  const age = existsSync(file(BACKUP)) ? Date.now() - statSync(file(BACKUP)).mtimeMs : Infinity;
+  if (existsSync(file(STATE)) && age > BACKUP_EVERY) copyFileSync(file(STATE), file(BACKUP));
+  writeJson(STATE, state);
 }
 
 export function arcSidebarPath(): string | null {
@@ -34,13 +66,17 @@ export function arcSidebarPath(): string | null {
   return existsSync(p) ? p : null;
 }
 
-export function debounce(fn: () => void, ms: number): () => void {
+/** Regroupe des appels rapprochés ; `maxWait` borne l’attente quand ils ne s’arrêtent jamais (titre de page animé). */
+export function debounce(fn: () => void, ms: number, maxWait = Infinity): () => void {
   let t: NodeJS.Timeout | null = null;
+  let first = 0;
   return () => {
+    const now = Date.now();
     if (t) clearTimeout(t);
+    else first = now;
     t = setTimeout(() => {
       t = null;
       fn();
-    }, ms);
+    }, Math.max(0, Math.min(ms, first + maxWait - now)));
   };
 }
