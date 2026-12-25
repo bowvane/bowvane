@@ -14,7 +14,7 @@ import type { ChromeCommand, DownloadEntry, OverlayView, PanelData, Snapshot, Ta
 import { applyBoosts, AUTO_PIP_SCRIPT, capturePage, EXIT_PIP_SCRIPT, setAdblock, ZAP_SCRIPT } from "./features";
 import { extensionsFor, importArcExtensions, loadAllExtensions, partitionFor, pinExtension, pinnedFor } from "./extensions";
 import { LittleWindow } from "./little";
-import { arcSidebarPath, debounce, loadState, readJson, writeJson } from "./persist";
+import { arcSidebarPath, debounce, loadState, readJson, saveState, writeJson } from "./persist";
 
 const PAD = 10;
 const GAP = 8;
@@ -39,12 +39,12 @@ export class Bowvane {
   readonly win: BaseWindow;
   private chrome: WebContentsView;
   private overlay: WebContentsView;
-  private readonly save = debounce(() => writeJson("state.json", this.state), 400);
+  private readonly save = debounce(() => saveState(this.state), 400, 5000);
   private readonly saveIcons = debounce(() => writeJson("favicons.json", this.favicons), 2000);
   private readonly pushSoon = debounce(() => this.push(), 16);
 
   constructor(private rendererUrl: (view: string) => string) {
-    const loaded = loadState();
+    const { state: loaded, notice } = loadState();
     let firstImport: string | null = null;
     if (loaded) {
       const arc = arcSidebarPath();
@@ -104,12 +104,13 @@ export class Bowvane {
     const active = this.activeTab();
     if (active) this.activate(active.id);
     else this.layout();
-    if (firstImport) this.notify(firstImport);
+    if (notice) this.notify(notice, 12_000);
+    else if (firstImport) this.notify(firstImport);
   }
 
   /** Écrit l’état tout de suite (fermeture de l’app) au lieu d’attendre l’écriture différée. */
   flush(): void {
-    writeJson("state.json", this.state);
+    saveState(this.state);
     writeJson("favicons.json", this.favicons);
   }
 
@@ -384,7 +385,7 @@ export class Bowvane {
     for (const l of this.littles) l.push();
   }
 
-  notify(text: string): void {
+  notify(text: string, ms = 3000): void {
     const id = Date.now();
     this.toast = { id, text };
     this.pushSoon();
@@ -393,7 +394,7 @@ export class Bowvane {
         this.toast = null;
         this.pushSoon();
       }
-    }, 3000);
+    }, ms);
   }
 
   // ——— onglets ———

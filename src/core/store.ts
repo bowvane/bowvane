@@ -48,12 +48,14 @@ export function createSpace(s: State, ids: IdGen, title: string, extra: Partial<
   return { ...s, spaces: [...s.spaces, space] };
 }
 
-/** Anciens états (avant les thèmes clair/sombre) : complète les champs manquants. */
+/** Anciens états (avant les thèmes clair/sombre) ou incomplets : complète les champs manquants. */
 export function migrate(s: State): State {
+  const base = emptyState(() => crypto.randomUUID());
   return {
+    ...base,
     ...s,
     spaces: s.spaces.map((sp) => ({ ...sp, appearance: sp.appearance ?? "light", color: sp.color === undefined ? null : sp.color })),
-    settings: { ...s.settings, sidebarWidth: s.settings.sidebarWidth ?? SIDEBAR_DEFAULT },
+    settings: { ...base.settings, ...s.settings },
   };
 }
 
