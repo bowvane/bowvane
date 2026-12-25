@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { routeUrl } from "../../src/core/atc";
-import { newWindowTarget, shouldPeek, toNavigableUrl } from "../../src/core/url";
+import { looksLikeAddress, newWindowTarget, shouldPeek, toNavigableUrl } from "../../src/core/url";
 import type { Rule } from "../../src/core/model";
 
 const rules: Rule[] = [
@@ -31,6 +31,23 @@ describe("saisie de la barre d’adresse", () => {
   it("passe localhost en http", () => expect(toNavigableUrl("localhost:3000/x", engine)).toBe("http://localhost:3000/x"));
   it("cherche une phrase", () => expect(toNavigableUrl("prix du cacao", engine)).toBe("https://www.google.com/search?q=prix%20du%20cacao"));
   it("cherche un mot sans point", () => expect(toNavigableUrl("electron", engine)).toBe("https://www.google.com/search?q=electron"));
+  it.each([
+    ["été.fr", "https://été.fr"],
+    ["xn--t-9ja9b.fr", "https://xn--t-9ja9b.fr"],
+    ["exemple.fr?q=1", "https://exemple.fr?q=1"],
+    ["exemple.fr#partie", "https://exemple.fr#partie"],
+    ["192.168.1.1", "http://192.168.1.1"],
+    ["10.0.0.4:8080/admin", "http://10.0.0.4:8080/admin"],
+    ["[::1]:3000", "http://[::1]:3000"],
+    ["nas.local", "http://nas.local"],
+    ["app.localhost:5173", "http://app.localhost:5173"],
+    ["docs.rs/index.html", "https://docs.rs/index.html"],
+    ["node.js/docs", "https://node.js/docs"],
+  ])("ouvre %s", (input, url) => expect(toNavigableUrl(input, engine)).toBe(url));
+  it.each(["node.js", "package.json", "3.14", "1.2.3", "999.1.1.1", "12:30", "nom@exemple.fr", "ex. fr", "e.g.", "file:truc"])("cherche %s", (input) => {
+    expect(looksLikeAddress(input)).toBe(false);
+    expect(toNavigableUrl(input, engine)).toContain("google.com/search");
+  });
   it("refuse les schémas dangereux en les cherchant", () => expect(toNavigableUrl("javascript:alert(1)", engine)).toBe("https://www.google.com/search?q=javascript%3Aalert(1)"));
 });
 
