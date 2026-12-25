@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { answerDialogs, page, view } from "./helpers";
+import { answerDialogs, menu, page, view } from "./helpers";
 
 // Ce que Bowvane laisse faire aux sites : chaque test part d’un profil neuf et d’un serveur local.
 let server: Server;
@@ -16,6 +16,15 @@ let requests: string[] = [];
 const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const HTML: Record<string, string> = {
   "/icone-absente": `<title>Sans icône</title><link rel="icon" href="/404.png">`,
+  "/liens": `<title>Liens</title>
+    <button id="noopener" onclick="window.open('/noopener', '_blank', 'noopener,noreferrer')">x</button>
+    <button id="deux" onclick="window.open('/un'); window.open('/deux')">x</button>
+    <button id="ecrit" onclick="window.open().document.write('<title>Reçu imprimable</title>')">x</button>
+    <button id="data" onclick="window.open('data:text/html,<title>hameçon</title>')">x</button>
+    <button id="popup" onclick="window.open('/connexion', '', 'width=400,height=300')">x</button>
+    <form method="post" target="_blank" action="/recu"><input name="total" value="42"><button id="post">x</button></form>
+    <a id="blank" target="_blank" href="/lien">x</a>`,
+  "/ferme": `<title>Se ferme</title><button onclick="window.close()">x</button>`,
   "/icone": `<title>Avec icône</title><link rel="icon" href="/pixel.png">`,
 };
 
@@ -24,6 +33,7 @@ test.beforeAll(async () => {
     requests.push(req.url ?? "");
     if (req.url === "/404.png") return void res.writeHead(404).end();
     if (req.url === "/pixel.png") return void res.setHeader("content-type", "image/png").end(PIXEL);
+    if (req.method === "POST") return void req.on("data", (body) => res.setHeader("content-type", "text/html").end(`<title>POST ${body}</title>`));
     const name = (req.url ?? "/").slice(1) || "home";
     res.setHeader("content-type", "text/html; charset=utf-8");
     res.end(`<!doctype html>${HTML[req.url ?? ""] ?? `<title>Page ${name}</title><h1 id="h">${name}</h1>`}`);
@@ -55,6 +65,9 @@ async function open(path: string): Promise<Page> {
   await sidebar.evaluate((url) => window.bowvane.send({ type: "newTab", url }), base + path);
   return page(app, base + path);
 }
+
+const today = () => sidebar.getByTestId("tab-today").locator(".label");
+const windows = () => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().map((w) => w.getTitle()));
 
 const useCamera = (p: Page) => p.evaluate(() => navigator.mediaDevices.getUserMedia({ video: true }).then((s) => s.getTracks().length, (e: Error) => e.name));
 
@@ -121,4 +134,67 @@ test("icônes : copiées par l’onglet, jamais rechargées par l’interface", 
   await page(app, `${base}/dernier`);
   await expect(sidebar.getByTestId("tab-pinned").locator(".favicon")).toHaveAttribute("src", /^data:/);
   expect(requests.filter((r) => r !== "/dernier")).toEqual(["/favicon.ico"]);
+});
+
+test("fenêtres : une page n’en ouvre qu’après un geste, une seule à la fois", async () => {
+  const site = await open("/liens");
+  await site.evaluate(() => [1, 2, 3].map((n) => window.open(`/spam${n}`)));
+  await expect(sidebar.getByTestId("toast")).toContainText("Fenêtre surgissante bloquée : 127.0.0.1");
+  await site.locator("#deux").click();
+  await expect(today()).toHaveText(["Page un", "Liens"]);
+
+  // Le menu du site permet de lever le blocage.
+  await sidebar.getByTestId("tab-today").getByText("Liens").click();
+  await sidebar.getByTestId("site-controls-button").click();
+  const overlay = await view(app, "overlay");
+  await overlay.getByTestId("permission-popups").locator("input").click();
+  await expect(overlay.getByTestId("permission-popups")).toContainText("Autorisé");
+  await overlay.locator("body").press("Escape");
+  await site.evaluate(() => void window.open("/voulue"));
+  await expect(today()).toHaveText(["Page voulue", "Page un", "Liens"]);
+});
+
+test("fenêtres : un lien devient un onglet sans perdre ce que la page lui envoie", async () => {
+  const site = await open("/liens");
+  const back = () => sidebar.getByTestId("tab-today").getByText("Liens").click();
+
+  // « noopener » n’est pas une popup : c’est un onglet.
+  await site.locator("#noopener").click();
+  await expect(today()).toHaveText(["Page noopener", "Liens"]);
+  await back();
+  await site.locator("#post").click();
+  await expect(today().first()).toHaveText("POST total=42");
+  await back();
+  await site.locator("#ecrit").click();
+  await expect(today().first()).toHaveText("Reçu imprimable");
+  await back();
+  await site.locator("#data").click();
+  await expect(today()).toHaveCount(4);
+  expect(await windows()).toHaveLength(1);
+
+  // Une vraie popup garde sa fenêtre, et son titre nomme le site.
+  await site.locator("#popup").click();
+  await expect.poll(windows).toContain("127.0.0.1 — Page connexion");
+
+  // Une page ouverte par un site peut se fermer elle-même : son onglet disparaît.
+  await site.evaluate(() => Object.assign(document.getElementById("blank") as HTMLAnchorElement, { href: "/ferme", rel: "opener" }));
+  await site.locator("#blank").click();
+  await (await page(app, `${base}/ferme`)).locator("button").click();
+  await expect(today()).toHaveCount(4);
+  await expect(today().filter({ hasText: "Se ferme" })).toHaveCount(0);
+});
+
+test("fenêtre privée : ses liens n’arrivent ni dans les onglets ni dans l’historique", async () => {
+  await menu(app, "Nouvelle fenêtre privée");
+  const bar = await view(app, "little");
+  await bar.locator(".little-url").fill(`${base}/liens`);
+  await bar.locator(".little-url").press("Enter");
+  const site = await page(app, `${base}/liens`);
+  await site.evaluate(() => void (document.cookie = "secret=1"));
+  await site.locator("#blank").click();
+  const opened = await page(app, `${base}/lien`);
+  expect(await opened.evaluate(() => document.cookie)).toBe("secret=1");
+  expect(await windows()).toEqual(expect.arrayContaining(["Bowvane", "Fenêtre privée", "Fenêtre privée"]));
+  await expect(today()).toHaveCount(0);
+  expect((await sidebar.evaluate(() => window.bowvane.panelData())).history).toEqual([]);
 });

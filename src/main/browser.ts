@@ -10,11 +10,12 @@ import { searchCommandBar, type CommandAction, type CommandResult } from "../cor
 import { displayTitle, isTab, type Boost, type State, type TabItem } from "../core/model";
 import { originOf } from "../core/permissions";
 import * as S from "../core/store";
-import { hostOf, shouldPeek, toNavigableUrl } from "../core/url";
+import { hostOf, newWindowTarget, shouldPeek, toNavigableUrl } from "../core/url";
 import type { ChromeCommand, DownloadEntry, OverlayView, PanelData, Snapshot, TabRuntime } from "../shared/ipc";
 import { applyBoosts, AUTO_PIP_SCRIPT, capturePage, EXIT_PIP_SCRIPT, setAdblock, ZAP_SCRIPT } from "./features";
 import { extensionsFor, importArcExtensions, loadAllExtensions, partitionFor, pinExtension, pinnedFor } from "./extensions";
 import { LittleWindow } from "./little";
+import { governPage, type PageRules } from "./pages";
 import { PermissionDesk } from "./permissions";
 import { arcSidebarPath, debounce, loadState, readJson, saveState, writeJson } from "./persist";
 
@@ -49,6 +50,7 @@ export class Bowvane {
   private overlayView: OverlayView = { kind: "none" };
   private overlaySeq = 0;
   private toast: Snapshot["toast"] = null;
+  private quitting = false;
   private littles = new Set<LittleWindow>();
   private downloads: DownloadEntry[] = [];
   private sessions = new Map<string, Electron.Session>();
@@ -111,6 +113,7 @@ export class Bowvane {
     this.chrome.webContents.on("did-finish-load", () => this.push());
     this.overlay.webContents.on("did-finish-load", () => this.push());
     this.win.on("resize", () => this.layout());
+    this.win.on("close", () => (this.quitting = true));
     this.win.on("closed", () => app.quit());
     nativeTheme.on("updated", () => this.push());
     this.overlay.webContents.on("before-input-event", (e, input) => {
@@ -134,6 +137,7 @@ export class Bowvane {
 
   /** Écrit l’état tout de suite (fermeture de l’app) au lieu d’attendre l’écriture différée. */
   flush(): void {
+    this.quitting = true;
     saveState(this.state);
     writeJson("favicons.json", this.faviconsInUse(Infinity));
   }
@@ -260,28 +264,17 @@ export class Bowvane {
   }
 
   // ——— sessions (un profil = une partition) ———
-  sessionFor(profile: string): Electron.Session {
+  /** Une session privée vit en mémoire, avec les mêmes protections que les autres. */
+  sessionFor(profile: string, isPrivate = false): Electron.Session {
     let ses = this.sessions.get(profile);
     if (ses) return ses;
-    ses = session.fromPartition(partitionFor(profile));
-    this.setUpSession(ses, profile);
-    return ses;
-  }
-
-  /** Session en mémoire d’une fenêtre privée : mêmes protections que les autres, aucune trace sur le disque. */
-  private privateSession(): Electron.Session {
-    const partition = `incognito-${ids()}`;
-    const ses = session.fromPartition(partition);
-    this.setUpSession(ses, partition, true);
-    return ses;
-  }
-
-  private setUpSession(ses: Electron.Session, profile: string, isPrivate = false): void {
+    ses = session.fromPartition(isPrivate ? profile : partitionFor(profile));
     ses.setUserAgent(app.userAgentFallback);
     this.permissions.guard(ses, profile, isPrivate);
     void setAdblock(ses, this.state.settings.adblock, app.getPath("userData"));
     ses.on("will-download", (_e, item) => this.trackDownload(item));
     this.sessions.set(profile, ses);
+    return ses;
   }
 
   // ——— vues d’onglets ———
@@ -294,10 +287,23 @@ export class Bowvane {
     return r;
   }
 
-  private ensureView(t: TabItem): WebContentsView {
+  /** Où s’ouvrent les fenêtres demandées par une page : dans un onglet du Space donné. */
+  private pageRules(profile: string, space: () => string): PageRules {
+    return {
+      profile,
+      permissions: this.permissions,
+      adopts: () => this.state.spaces.find((s) => s.id === space())?.profile === profile,
+      open: (url, focus, created) => void this.openInSpace(space(), url, focus, created),
+      notify: (text) => this.notify(text),
+    };
+  }
+
+  /** `created` : page déjà créée par Chromium (fenêtre ouverte par un site), à adopter telle quelle. */
+  private ensureView(t: TabItem, created?: WebContents): WebContentsView {
     const existing = this.views.get(t.id);
     if (existing) return existing;
-    const view = new WebContentsView({ webPreferences: { session: this.sessionFor(this.profileOf(t)), sandbox: true, contextIsolation: true } });
+    const profile = this.profileOf(t);
+    const view = new WebContentsView(created ? { webContents: created } : { webPreferences: { session: this.sessionFor(profile), sandbox: true, contextIsolation: true } });
     view.setBackgroundColor("#ffffff");
     view.setBorderRadius(10);
     this.views.set(t.id, view);
@@ -336,14 +342,8 @@ export class Bowvane {
         this.action("toggleSidebar");
       }
     });
-    wc.setWindowOpenHandler(({ url, disposition, features }) => {
-      const owner = this.tab(id);
-      const spaceId = owner?.spaceId ?? this.state.activeSpaceId;
-      // Fenêtre ouverte avec des dimensions (connexion OAuth…) : vraie popup, pour garder window.opener.
-      if (features) return { action: "allow" };
-      this.openInSpace(spaceId, url, disposition !== "background-tab");
-      return { action: "deny" };
-    });
+    const space = () => this.tab(id)?.spaceId ?? this.state.activeSpaceId;
+    governPage(wc, this.pageRules(profile, space));
     wc.on("will-navigate", (e) => {
       const owner = this.tab(id);
       if (!owner || owner.zone !== "favorites" || !owner.pinnedUrl) return;
@@ -357,16 +357,19 @@ export class Bowvane {
       r.loaded = false;
       this.pushSoon();
     });
-    wc.loadURL(t.url).catch(() => undefined);
+    // Une page adoptée peut se fermer elle-même (window.close(), fin d’une connexion) ; à la fermeture de l’app, l’onglet reste.
+    wc.once("destroyed", () => !this.quitting && this.views.get(id) === view && this.close(id));
+    if (!created) wc.loadURL(t.url).catch(() => undefined);
     return view;
   }
 
   private destroyView(id: string): void {
     const view = this.views.get(id);
     if (view) {
-      this.win.contentView.removeChildView(view);
-      if (!view.webContents.isDestroyed()) view.webContents.close();
       this.views.delete(id);
+      this.win.contentView.removeChildView(view);
+      // `webContents` n’existe plus quand la page s’est fermée d’elle-même.
+      view.webContents?.close();
     }
     this.runtime.delete(id);
     for (const [sp, split] of this.splits) if (split.primary === id || split.secondary === id) this.splits.delete(sp);
@@ -475,10 +478,11 @@ export class Bowvane {
     this.pushSoon();
   }
 
-  openInSpace(spaceId: string, url: string, focus = true): string {
+  openInSpace(spaceId: string, url: string, focus = true, created?: WebContents): string {
     const next = S.newTab(this.state, ids, spaceId, url, Date.now());
     const id = next.items.at(-1)!.id;
     this.commit(next);
+    if (created) this.ensureView(this.tab(id)!, created);
     if (focus) {
       if (spaceId !== this.state.activeSpaceId) this.commit(S.setActiveSpace(this.state, spaceId));
       this.activate(id);
@@ -608,7 +612,10 @@ export class Bowvane {
       this.peekView = new WebContentsView({ webPreferences: { session: this.sessionFor(this.space().profile), sandbox: true, contextIsolation: true } });
       this.peekView.setBorderRadius(12);
       this.peekView.setBackgroundColor("#ffffff");
-      this.peekView.webContents.setWindowOpenHandler(({ url: u }) => (this.peekView?.webContents.loadURL(u), { action: "deny" }));
+      this.peekView.webContents.setWindowOpenHandler(({ url: u }) => {
+        if (newWindowTarget(u) !== "blocked") this.peekView?.webContents.loadURL(u).catch(() => undefined);
+        return { action: "deny" };
+      });
     }
     this.peekView.webContents.loadURL(url).catch(() => undefined);
     this.openOverlay({ kind: "peek", url });
@@ -767,16 +774,20 @@ export class Bowvane {
   }
 
   // ——— Little Arc, fenêtres privées, liens externes ———
-  openLittle(url: string, isPrivate = false): LittleWindow {
+  openLittle(url: string, isPrivate = false, opened?: { profile: string; created: WebContents }): LittleWindow {
+    const profile = opened?.profile ?? (isPrivate ? `incognito-${ids()}` : "default");
     const host = {
       rendererUrl: this.rendererUrl,
       promote: (u: string) => this.openInSpace(this.state.activeSpaceId, u),
       engine: () => this.state.settings.searchEngine,
       color: () => this.background(),
-      session: (p: boolean) => (p ? this.privateSession() : this.sessionFor("default")),
-      openFromPage: (u: string) => this.openInSpace(this.state.activeSpaceId, u),
+      session: this.sessionFor(profile, isPrivate),
+      // Un lien ouvert depuis une fenêtre privée reste privé : même session, jamais un onglet ni l’historique.
+      pageRules: isPrivate
+        ? { ...this.pageRules(profile, () => ""), adopts: () => true, open: (u: string, _focus: boolean, created?: WebContents) => void (created && this.openLittle(u, true, { profile, created })) }
+        : this.pageRules(profile, () => this.state.activeSpaceId),
     };
-    const l = new LittleWindow(host, url, isPrivate);
+    const l = new LittleWindow(host, url, isPrivate, opened?.created);
     this.littles.add(l);
     l.win.on("closed", () => this.littles.delete(l));
     return l;
@@ -978,14 +989,13 @@ export class Bowvane {
   private pageMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
     const t: MenuItemConstructorOptions[] = [];
     if (p.linkURL) {
-      t.push(
+      if (newWindowTarget(p.linkURL) === "page") t.push(
         { label: "Ouvrir le lien dans un nouvel onglet", click: () => this.openInSpace(this.state.activeSpaceId, p.linkURL, false) },
         { label: "Ouvrir le lien en Split View", click: () => { const id = this.openInSpace(this.state.activeSpaceId, p.linkURL, false); this.addSplit(id); } },
         { label: "Ouvrir dans Little Bowvane", click: () => void this.openLittle(p.linkURL) },
         { label: "Aperçu (Peek)", click: () => this.openPeek(p.linkURL) },
-        { label: "Copier le lien", click: () => clipboard.writeText(p.linkURL) },
-        { type: "separator" },
       );
+      t.push({ label: "Copier le lien", click: () => clipboard.writeText(p.linkURL) }, { type: "separator" });
     }
     if (p.hasImageContents && p.srcURL) t.push({ label: "Copier l’image", click: () => wc.copyImageAt(p.x, p.y) }, { label: "Ouvrir l’image dans un onglet", click: () => this.openInSpace(this.state.activeSpaceId, p.srcURL) }, { type: "separator" });
     if (p.selectionText.trim()) {
