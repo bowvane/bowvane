@@ -27,6 +27,8 @@ const HTML: Record<string, string> = {
     <a id="blank" target="_blank" href="/lien">x</a>`,
   "/pub-default": `<title>Page propre</title><script src="/pub.js"></script>`,
   "/pub-separe": `<title>Page propre</title><script src="/pub.js"></script>`,
+  "/formulaire": `<title>Formulaire</title><input id="i"><a href="/ailleurs">x</a><script>addEventListener("beforeunload", (e) => i.value && e.preventDefault())</script>`,
+  "/figee": `<title>Figée</title><script>addEventListener("beforeunload", () => {})</script>`,
   "/ferme": `<title>Se ferme</title><button onclick="window.close()">x</button>`,
   "/icone": `<title>Avec icône</title><link rel="icon" href="/pixel.png">`,
 };
@@ -34,6 +36,8 @@ const HTML: Record<string, string> = {
 test.beforeAll(async () => {
   server = createServer((req, res) => {
     requests.push(req.url ?? "");
+    // Panne passagère : la première visite est coupée, la suivante répond.
+    if (req.url === "/panne" && requests.filter((r) => r === "/panne").length === 1) return void req.socket.destroy();
     if (req.url === "/404.png") return void res.writeHead(404).end();
     if (req.url === "/pixel.png") return void res.setHeader("content-type", "image/png").end(PIXEL);
     if (req.method === "POST") return void req.on("data", (body) => res.setHeader("content-type", "text/html").end(`<title>POST ${body}</title>`));
@@ -243,4 +247,60 @@ test("profils : un onglet déposé dans un Space séparé reste épinglé et n�
   await expect(pinned.locator(".label")).toHaveText("Page compte");
   await pinned.click();
   await expect.poll(async () => (await page(app, `${base}/compte`)).evaluate(() => document.cookie)).toBe("");
+});
+
+test("page en échec : dit pourquoi et propose de réessayer", async () => {
+  await sidebar.evaluate((u) => window.bowvane.send({ type: "newTab", url: u }), `${base}/panne`);
+  await expect(today()).toHaveText([new URL(base).host]);
+  const failed = await page(app, "chrome-error:");
+  await expect(failed.locator("h1")).toHaveText(`Impossible d’ouvrir ${new URL(base).host}`);
+  await failed.getByText("Réessayer").click();
+  await expect(today()).toHaveText(["Page panne"]);
+  expect((await sidebar.evaluate(() => window.bowvane.panelData())).history.map((h) => h.title)).toEqual(["Page panne"]);
+});
+
+test("page qui plante : rechargée une fois, puis signalée", async () => {
+  const site = await open("/fragile");
+  const crash = () => app.evaluate(({ webContents }, u) => webContents.getAllWebContents().find((w) => w.getURL() === u)?.forcefullyCrashRenderer(), site.url());
+  const visits = () => requests.filter((r) => r === "/fragile").length;
+  await crash();
+  await expect(sidebar.getByTestId("toast")).toContainText("elle est rechargée");
+  await expect.poll(visits).toBe(2);
+  await crash();
+  await expect(sidebar.getByTestId("toast")).toContainText("plante à chaque chargement");
+  // ⌘R relance la page à la demande, et l’onglet se ferme normalement.
+  await menu(app, "Recharger");
+  await expect.poll(visits).toBe(3);
+  await menu(app, "Fermer l’onglet");
+  await expect(today()).toHaveCount(0);
+});
+
+test("page figée : son onglet se ferme quand même", async () => {
+  const site = await open("/figee");
+  await site.evaluate(() => void setTimeout(() => { for (;;); }, 50));
+  await new Promise((r) => setTimeout(r, 300));
+  await menu(app, "Fermer l’onglet");
+  await expect(today()).toHaveCount(0);
+});
+
+test("travail non enregistré : la page le signale avant d’être quittée ou fermée", async () => {
+  const site = await open("/formulaire");
+  // Chromium n’écoute la page qu’après un vrai geste.
+  await site.locator("#i").click();
+  await site.keyboard.type("brouillon");
+  let asked = await answerDialogs(app, 1);
+  await site.locator("a").evaluate((a) => (a as HTMLElement).click());
+  await expect.poll(asked).toEqual(["Quitter cette page ?"]);
+  await menu(app, "Fermer l’onglet");
+  await expect.poll(asked).toHaveLength(2);
+  // Playwright attend la navigation annulée : la page est lue par Electron.
+  expect(await app.evaluate(({ webContents }, u) => webContents.getAllWebContents().find((w) => w.getURL() === u)?.executeJavaScript("i.value"), site.url())).toBe("brouillon");
+  // Plus que le délai laissé à une page figée : rester veut dire rester.
+  await new Promise((r) => setTimeout(r, 2000));
+  await expect(today()).toHaveText(["Formulaire"]);
+
+  asked = await answerDialogs(app, 0);
+  await menu(app, "Fermer l’onglet");
+  await expect.poll(asked).toHaveLength(1);
+  await expect(today()).toHaveCount(0);
 });

@@ -10,6 +10,7 @@ import { searchCommandBar, type CommandAction, type CommandResult } from "../cor
 import { displayTitle, isTab, type Boost, type State, type TabItem } from "../core/model";
 import { originOf } from "../core/permissions";
 import * as S from "../core/store";
+import { errorPage } from "../core/errorPage";
 import { hostOf, newWindowTarget, shouldPeek, toNavigableUrl } from "../core/url";
 import type { ChromeCommand, DownloadEntry, OverlayView, PanelData, Snapshot, TabRuntime } from "../shared/ipc";
 import { applyBoosts, AUTO_PIP_SCRIPT, capturePage, EXIT_PIP_SCRIPT, setAdblock, ZAP_SCRIPT } from "./features";
@@ -21,6 +22,8 @@ import { arcSidebarPath, debounce, loadState, readJson, saveState, writeJson } f
 
 const PAD = 10;
 const GAP = 8;
+/** Délai laissé à une page pour accepter sa fermeture. */
+const CLOSE_MS = 1500;
 /** Taille maximale d’une icône de site gardée telle quelle. */
 const ICON_MAX = 32_768;
 const ids = () => randomUUID();
@@ -45,6 +48,8 @@ export class Bowvane {
   private views = new Map<string, WebContentsView>();
   /** Profil sous lequel chaque page est chargée. */
   private viewProfiles = new Map<string, string>();
+  /** Fermetures en attente de la réponse de la page. */
+  private closing = new Map<string, NodeJS.Timeout>();
   private runtime = new Map<string, TabRuntime>();
   private splits = new Map<string, { primary: string; secondary: string }>();
   private sidebarVisible = true;
@@ -370,18 +375,50 @@ export class Bowvane {
         this.openPeek(e.url);
       }
     });
-    wc.on("render-process-gone", () => {
-      this.views.delete(id);
-      r.loaded = false;
-      this.pushSoon();
+    wc.on("did-fail-load", (_e, code, name, url, isMain) => {
+      // -3 : chargement interrompu (autre lien, téléchargement), la page précédente reste affichée.
+      if (!isMain || code === -3) return;
+      const { html } = errorPage({ url, code, name });
+      void wc.executeJavaScript(`if (location.protocol === "chrome-error:") document.documentElement.innerHTML = ${JSON.stringify(html)}`).catch(() => undefined);
+      this.commit(S.setTabUrl(this.state, id, url));
     });
-    // Une page adoptée peut se fermer elle-même (window.close(), fin d’une connexion) ; à la fermeture de l’app, l’onglet reste.
+    let crashedAt = 0;
+    wc.on("render-process-gone", (_e, { reason }) => {
+      if (reason === "clean-exit") return;
+      // Un onglet caché est déchargé : il se rechargera quand on l’affichera.
+      if (!view.getVisible()) return this.unload(id);
+      const again = Date.now() - crashedAt < 10_000;
+      crashedAt = Date.now();
+      this.notify(again ? "Cette page plante à chaque chargement (⌘R pour réessayer)" : "La page a planté, elle est rechargée", 6000);
+      if (!again) wc.reload();
+    });
+    wc.on("will-prevent-unload", (e) => {
+      clearTimeout(this.closing.get(id));
+      const stay = dialog.showMessageBoxSync(this.win, {
+        type: "question",
+        message: "Quitter cette page ?",
+        detail: `Les modifications non enregistrées sur ${hostOf(wc.getURL())} seront perdues.`,
+        buttons: ["Quitter la page", "Rester"],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (!stay) e.preventDefault();
+    });
+    // Fermeture acceptée par la page, ou décidée par elle (window.close()) ; à la fermeture de l’app, l’onglet reste.
     wc.once("destroyed", () => !this.win.isDestroyed() && this.views.get(id) === view && this.close(id));
     if (!created) wc.loadURL(t.url).catch(() => undefined);
     return view;
   }
 
+  /** Libère la page d’un onglet qui reste dans la barre. */
+  private unload(id: string): void {
+    this.destroyView(id);
+    this.pushSoon();
+  }
+
   private destroyView(id: string): void {
+    clearTimeout(this.closing.get(id));
+    this.closing.delete(id);
     const view = this.views.get(id);
     if (view) {
       this.views.delete(id);
@@ -518,7 +555,17 @@ export class Bowvane {
     this.openInSpace(this.state.activeSpaceId, toNavigableUrl(input, this.state.settings.searchEngine));
   }
 
-  close(id: string): void {
+  /** Fermeture demandée par l’utilisateur : la page peut signaler un travail non enregistré. */
+  requestClose(id: string): void {
+    const wc = this.views.get(id)?.webContents;
+    if (!wc || wc.isCrashed()) return this.close(id);
+    // La suite passe par « destroyed », une fois que la page a accepté ; une page figée ne répondra jamais.
+    clearTimeout(this.closing.get(id));
+    this.closing.set(id, setTimeout(() => this.close(id), CLOSE_MS));
+    wc.close({ waitForBeforeUnload: true });
+  }
+
+  private close(id: string): void {
     const t = this.tab(id);
     if (!t) return;
     const wasActive = this.activeTab()?.id === id;
@@ -542,7 +589,7 @@ export class Bowvane {
 
   closeActive(): void {
     const t = this.activeTab();
-    if (t) this.close(t.id);
+    if (t) this.requestClose(t.id);
   }
 
   switchSpace(spaceId: string): void {
@@ -976,7 +1023,7 @@ export class Bowvane {
           { label: "Couper / remettre le son", click: () => this.toggleMute(id) },
           { label: "Déplacer vers", submenu: moveTo, enabled: moveTo.length > 0 },
           { type: "separator" },
-          { label: t.zone === "today" ? "Fermer" : "Décharger", click: () => this.close(id) },
+          { label: t.zone === "today" ? "Fermer" : "Décharger", click: () => this.requestClose(id) },
         ]
       : [
           { label: "Renommer…", click: () => this.chrome.webContents.send("rename", id) },
@@ -1052,7 +1099,7 @@ export class Bowvane {
     const wc = this.activeContents();
     switch (c.type) {
       case "activateTab": return this.activate(c.id);
-      case "closeTab": return this.close(c.id);
+      case "closeTab": return this.requestClose(c.id);
       case "newTab": return c.url ? this.newTabFromInput(c.url) : this.openOverlay({ kind: "command", initial: "", replaceCurrent: false });
       case "navigate": {
         const url = toNavigableUrl(c.input, this.state.settings.searchEngine);
