@@ -97,7 +97,7 @@ function buildMenu(c: Bowvane): void {
       label: "Présentation",
       submenu: [
         { label: "Afficher / masquer la sidebar", accelerator: "CmdOrCtrl+S", click: a("toggleSidebar") },
-        { label: "Recharger", accelerator: "CmdOrCtrl+R", click: () => c.activeTab() && c.handle({ type: "reload" }, null as never) },
+        { label: "Recharger", accelerator: "CmdOrCtrl+R", click: () => c.handle({ type: "reload" }, null as never) },
         { label: "Recharger sans cache", accelerator: "Shift+CmdOrCtrl+R", click: a("reloadHard") },
         { type: "separator" },
         { label: "Ajouter un Split View", accelerator: "Ctrl+Shift+=", click: a("split") },

@@ -1,4 +1,4 @@
-import { app, BaseWindow, clipboard, dialog, Menu, type MenuItemConstructorOptions, nativeImage, nativeTheme, screen, session, shell, WebContentsView, type WebContents } from "electron";
+import { app, BaseWindow, BrowserWindow, clipboard, dialog, Menu, type MenuItemConstructorOptions, nativeImage, nativeTheme, screen, session, shell, WebContentsView, type WebContents } from "electron";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, parse } from "node:path";
@@ -255,6 +255,18 @@ export class Bowvane {
   private activeContents(): WebContents | undefined {
     const t = this.activeTab();
     return t ? this.views.get(t.id)?.webContents : undefined;
+  }
+  /** Fenêtre au premier plan autre que la principale : Little, fenêtre privée ou popup d’un site. */
+  private frontWindow(): { win: BaseWindow; wc: WebContents } | undefined {
+    const win = BaseWindow.getFocusedWindow();
+    if (!win || win === this.win) return undefined;
+    const little = [...this.littles].find((l) => l.win === win);
+    if (little) return { win, wc: little.pageContents };
+    return win instanceof BrowserWindow ? { win, wc: win.webContents } : undefined;
+  }
+  /** Page visée par un raccourci (recharger, zoomer, copier l’URL…) : celle que l’utilisateur a sous les yeux. */
+  private frontContents(): WebContents | undefined {
+    return this.frontWindow()?.wc ?? this.activeContents();
   }
   /** Profil d’un onglet ; un favori, commun à tous les Spaces, garde celui sous lequel sa page est chargée. */
   private profileOf(t: TabItem): string {
@@ -589,6 +601,8 @@ export class Bowvane {
   }
 
   closeActive(): void {
+    const front = this.frontWindow();
+    if (front) return front.win.close();
     const t = this.activeTab();
     if (t) this.requestClose(t.id);
   }
@@ -746,7 +760,8 @@ export class Bowvane {
 
   action(a: CommandAction): void {
     const t = this.activeTab();
-    const wc = this.activeContents();
+    const front = this.frontWindow()?.wc;
+    const wc = this.frontContents();
     switch (a) {
       case "newSpace": return this.openOverlay({ kind: "space", spaceId: null });
       case "clearToday": return this.clearToday();
@@ -755,10 +770,12 @@ export class Bowvane {
       case "littleArc": return void this.openLittle("");
       case "private": return void this.openLittle("", true);
       case "copyUrl":
-        if (t) clipboard.writeText(t.url), this.notify("URL copiée");
+        if (front) clipboard.writeText(front.getURL());
+        else if (t) clipboard.writeText(t.url), this.notify("URL copiée");
         return;
       case "copyMarkdown":
-        if (t) clipboard.writeText(`[${displayTitle(t)}](${t.url})`), this.notify("Lien Markdown copié");
+        if (front) clipboard.writeText(`[${front.getTitle()}](${front.getURL()})`);
+        else if (t) clipboard.writeText(`[${displayTitle(t)}](${t.url})`), this.notify("Lien Markdown copié");
         return;
       case "capture":
         if (wc) void capturePage(wc, app.getPath("downloads")).then((p) => this.notify(`Capture copiée et enregistrée : ${parse(p).base}`));
@@ -809,7 +826,7 @@ export class Bowvane {
   }
 
   zoom(step: -1 | 0 | 1): void {
-    const wc = this.activeContents();
+    const wc = this.frontContents();
     if (!wc) return;
     wc.setZoomLevel(step === 0 ? 0 : Math.max(-5, Math.min(5, wc.getZoomLevel() + step * 0.5)));
   }
@@ -1101,14 +1118,14 @@ export class Bowvane {
 
   // ——— commandes venues de l’interface ———
   handle(c: ChromeCommand, sender: WebContents): void {
-    const wc = this.activeContents();
+    const wc = this.frontContents();
     switch (c.type) {
       case "activateTab": return this.activate(c.id);
       case "closeTab": return this.requestClose(c.id);
       case "newTab": return c.url ? this.newTabFromInput(c.url) : this.openOverlay({ kind: "command", initial: "", replaceCurrent: false });
       case "navigate": {
         const url = toNavigableUrl(c.input, this.state.settings.searchEngine);
-        if (c.replaceCurrent && wc) void wc.loadURL(url).catch(() => undefined);
+        if (c.replaceCurrent && this.activeContents()) void this.activeContents()!.loadURL(url).catch(() => undefined);
         else this.openInSpace(this.state.activeSpaceId, url);
         return this.closeOverlay();
       }

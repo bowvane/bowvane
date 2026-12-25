@@ -217,7 +217,8 @@ body[data-view="little"] { background: var(--bg); }
 .little-url { flex: 1; min-width: 0; height: 28px; border: 0; border-radius: 8px; padding: 0 10px; background: var(--tile); color: var(--muted); outline: 0; text-overflow: ellipsis; font-size: 13px; }
 .little-url:focus { color: var(--fg); background: var(--tile-hover); }
 .promote { height: 26px; padding: 0 10px; border-radius: 7px; background: var(--tile); font-size: 12px; white-space: nowrap; }
-.promote:hover { background: var(--tile-hover); }
+.promote:hover:enabled { background: var(--tile-hover); }
+.promote:disabled { opacity: 0.4; }
 .private-badge { font-size: 11px; padding: 2px 7px; border-radius: 5px; background: var(--accent); color: white; }
 
 @media (prefers-reduced-motion: reduce) {
