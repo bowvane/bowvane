@@ -15,11 +15,14 @@ describe("extensions importées d’Arc", () => {
           legacy: { location: 1 },
           off: { location: 1, disable_reasons: [1] },
           mv2: { location: 1, disable_reasons: [8388608] },
+          masque: { location: 1, disable_reasons: 1 },
+          masqueVide: { location: 1, disable_reasons: 0, state: 1 },
+          eteinte: { location: 1, state: 0 },
           component: { location: 5 },
         },
       },
     };
-    expect(enabledArcExtensionIds(prefs).sort()).toEqual(["legacy", "on"]);
+    expect(enabledArcExtensionIds(prefs).sort()).toEqual(["legacy", "masqueVide", "on"]);
     expect(enabledArcExtensionIds(null)).toEqual([]);
   });
 

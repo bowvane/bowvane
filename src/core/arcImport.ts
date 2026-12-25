@@ -60,8 +60,9 @@ function profileKey(profile: unknown): string {
   return "default";
 }
 
-function containerId(newContainerIDs: unknown, kind: "pinned" | "unpinned"): string | null {
-  for (const [k, id] of pairs(newContainerIDs)) if (isObj(k) && kind in k) return str(id);
+/** Arc récent : `newContainerIDs`, à clés objets ; les fichiers plus anciens n’ont que `containerIDs`, à clés texte. */
+function containerId(space: Obj, kind: "pinned" | "unpinned"): string | null {
+  for (const [k, id] of [...pairs(space.newContainerIDs), ...pairs(space.containerIDs)]) if (k === kind || (isObj(k) && kind in k)) return str(id);
   return null;
 }
 
@@ -139,8 +140,8 @@ export function importArcSidebar(json: unknown, now: number, ids: () => string =
     const icon = isObj(customInfo?.iconType) ? (str(customInfo.iconType.emoji_v2) ?? "") : "";
     const space: Space = { id: ids(), title: str(raw.title) || `Space ${index + 1}`, icon, ...theme(customInfo), profile: profileKey(raw.profile) };
     spaces.push(space);
-    const pinned = containerId(raw.newContainerIDs, "pinned");
-    const today = containerId(raw.newContainerIDs, "unpinned");
+    const pinned = containerId(raw, "pinned");
+    const today = containerId(raw, "unpinned");
     if (pinned) walk(pinned, space.id, null, "pinned");
     if (today) walk(today, space.id, null, "today");
   });

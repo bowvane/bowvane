@@ -56,6 +56,12 @@ describe("importArcSidebar", () => {
     expect(importArcSidebar(json, NOW).state.spaces[0]).toMatchObject({ color: "#0080ff", appearance: "dark" });
   });
 
+  it("lit un fichier plus ancien, sans newContainerIDs", () => {
+    const json = arcSidebarFixture() as { sidebar: { containers: [unknown, { spaces: unknown[] }] } };
+    for (const sp of json.sidebar.containers[1].spaces) if (typeof sp === "object") delete (sp as { newContainerIDs?: unknown }).newContainerIDs;
+    expect(importArcSidebar(json, NOW).report).toEqual(report);
+  });
+
   it("donne l’identifiant Arc de chaque onglet pour retrouver son icône en cache", () => {
     expect(result.faviconHints).toContainEqual({ url: "https://github.com/", arcId: "t-gh" });
     expect(result.faviconHints).toContainEqual({ url: "https://mail.google.com/", arcId: "fav-1" });

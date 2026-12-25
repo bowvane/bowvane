@@ -18,12 +18,15 @@ export function arcProfileKey(dir: string): string {
   return dir === "Default" ? "default" : `arc-${dir}`;
 }
 
-/** Extensions installées par l’utilisateur (location 1) et activées (aucune raison de désactivation). */
+/** Chromium note les raisons d’une désactivation en liste ; ses versions plus anciennes en masque de bits, avec un `state` à 0. */
+const isDisabled = (s: Record<string, unknown>) => (Array.isArray(s.disable_reasons) ? s.disable_reasons.length > 0 : !!s.disable_reasons) || s.state === 0;
+
+/** Extensions installées par l’utilisateur (location 1) et activées. */
 export function enabledArcExtensionIds(securePrefs: unknown): string[] {
   const settings = isObj(securePrefs) && isObj(securePrefs.extensions) ? securePrefs.extensions.settings : null;
   if (!isObj(settings)) return [];
   return Object.entries(settings)
-    .filter(([, s]) => isObj(s) && s.location === 1 && (!Array.isArray(s.disable_reasons) || s.disable_reasons.length === 0))
+    .filter(([, s]) => isObj(s) && s.location === 1 && !isDisabled(s))
     .map(([id]) => id);
 }
 

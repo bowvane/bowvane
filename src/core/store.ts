@@ -72,6 +72,20 @@ export function adoptArcThemes(s: State, arc: Pick<Space, "title" | "color" | "a
   };
 }
 
+/** Nouvel import d’Arc : remplace les Spaces et les onglets, garde le reste de l’utilisateur. */
+export function replaceSpaces(s: State, imported: State): State {
+  // Un import donne de nouveaux identifiants : ce qui visait un Space suit celui de même titre.
+  const byTitle = new Map(imported.spaces.map((sp) => [sp.title, sp.id]));
+  const renamed = new Map(s.spaces.map((sp) => [sp.id, byTitle.get(sp.title) ?? null]));
+  const follow = (tabs: PastTab[]) => tabs.map((t) => ({ ...t, spaceId: t.spaceId && (renamed.get(t.spaceId) ?? null) }));
+  const rules = s.rules.flatMap((r) => {
+    if (r.target.kind !== "space") return [r];
+    const spaceId = renamed.get(r.target.spaceId);
+    return spaceId ? [{ ...r, target: { ...r.target, spaceId } }] : [];
+  });
+  return { ...s, spaces: imported.spaces, activeSpaceId: imported.activeSpaceId, items: imported.items, activeTabBySpace: {}, rules, archive: follow(s.archive), closed: follow(s.closed) };
+}
+
 export function updateSpace(s: State, spaceId: string, changes: Partial<Omit<Space, "id">>): State {
   return { ...s, spaces: s.spaces.map((sp) => (sp.id === spaceId ? { ...sp, ...changes } : sp)) };
 }
@@ -86,6 +100,7 @@ export function deleteSpace(s: State, spaceId: string, now: number): State {
     ...archived,
     spaces,
     items: archived.items.filter((i) => i.spaceId !== spaceId),
+    rules: s.rules.filter((r) => r.target.kind !== "space" || r.target.spaceId !== spaceId),
     activeTabBySpace,
     activeSpaceId: s.activeSpaceId === spaceId ? spaces[0]!.id : s.activeSpaceId,
   };
