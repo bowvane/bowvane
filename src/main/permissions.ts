@@ -1,4 +1,4 @@
-import { dialog, type BaseWindow, type MediaAccessPermissionRequest, type OpenExternalPermissionRequest, type Session, type WebContents } from "electron";
+import { dialog, type BaseWindow, type Certificate, type MediaAccessPermissionRequest, type OpenExternalPermissionRequest, type Session, type WebContents } from "electron";
 import { classifyPermission, originOf, permissionFor, permissionName, permissionQuestion, setPermission, type PermissionRule } from "../core/permissions";
 import type { SitePermission } from "../shared/ipc";
 
@@ -20,6 +20,8 @@ export class PermissionDesk {
   private privateRules = new Map<string, PermissionRule[]>();
   /** Autorisations consultées par un site sans qu’il pose la question : le menu du site permet de les accorder. */
   private consulted = new Map<string, Set<string>>();
+
+  private certificates = new Map<string, Promise<Certificate | undefined>>();
 
   constructor(private host: Host) {}
 
@@ -80,6 +82,28 @@ export class PermissionDesk {
     }
     for (const permission of missing) this.set({ profile, origin, permission, allow: response === 0 });
     return response === 0;
+  }
+
+  /**
+   * Choix du certificat qui identifie l’utilisateur auprès d’un site ; undefined : rester anonyme.
+   * Une page ouvre plusieurs connexions : la réponse vaut pour toutes, jusqu’au redémarrage.
+   */
+  chooseCertificate(wc: WebContents | null, host: string, list: Certificate[]): Promise<Certificate | undefined> {
+    const key = `${wc?.session.storagePath ?? ""} ${host}`;
+    const pending = this.certificates.get(key);
+    if (pending) return pending;
+    const answer = dialog
+      .showMessageBox(this.host.window(), {
+        type: "question",
+        message: `${host.replace(/:443$/, "")} demande un certificat pour t’identifier`,
+        detail: "Le site recevra le nom inscrit dans le certificat choisi.",
+        buttons: [...list.map((c) => `${c.subjectName} (${c.issuerName})`), "Ne pas m’identifier"],
+        defaultId: list.length,
+        cancelId: list.length,
+      })
+      .then(({ response }) => list[response]);
+    this.certificates.set(key, answer);
+    return answer;
   }
 
   /** Autorisations à montrer dans le menu du site : décidées, ou consultées par la page. */
