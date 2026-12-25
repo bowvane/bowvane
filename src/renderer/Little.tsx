@@ -16,7 +16,7 @@ export function Little() {
   return (
     <div className={`littlebar ${little.private ? "private" : ""}`}>
       <button className="icon" title="Précédent" disabled={!little.canGoBack} onClick={() => cmd("back")}><Icon name="back" /></button>
-      <button className="icon" title="Recharger" onClick={() => cmd("reload")}>{little.loading ? <span className="spinner" /> : <Icon name="reload" />}</button>
+      <button className="icon" title="Recharger" disabled={!little.url} onClick={() => cmd("reload")}>{little.loading ? <span className="spinner" /> : <Icon name="reload" />}</button>
       <input
         className="little-url"
         value={editing ? value : little.title || little.url || "Saisis une adresse"}
@@ -30,9 +30,9 @@ export function Little() {
         }}
       />
       {little.private && <span className="private-badge">Privé</span>}
-      <button className="icon" title="Copier l’URL" onClick={() => cmd("copy")}><Icon name="copy" /></button>
+      <button className="icon" title="Copier l’URL" disabled={!little.url} onClick={() => cmd("copy")}><Icon name="copy" /></button>
       {!little.private && (
-        <button className="promote" title="Ouvrir dans Bowvane" onClick={() => cmd("promote")}>
+        <button className="promote" title="Ouvrir dans Bowvane" disabled={!little.url} onClick={() => cmd("promote")}>
           Ouvrir dans Bowvane
         </button>
       )}

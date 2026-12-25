@@ -324,3 +324,24 @@ test("téléchargements simultanés : aucun fichier écrasé, aucun onglet vide"
   await sidebar.evaluate(() => window.bowvane.send({ type: "action", action: "downloads" }));
   await expect((await view(app, "overlay")).locator(".list-row")).toHaveCount(3);
 });
+
+test("raccourcis : ils visent la fenêtre au premier plan", async () => {
+  await open("/onglet");
+  await menu(app, "Nouvelle fenêtre Little Bowvane");
+  const bar = await view(app, "little");
+  await expect(bar.locator(".promote")).toBeDisabled();
+  await bar.locator(".little-url").fill(`${base}/petite`);
+  await bar.locator(".little-url").press("Enter");
+  await expect(bar.locator(".promote")).toBeEnabled();
+  await page(app, `${base}/petite`);
+  const visits = (path: string) => requests.filter((r) => r === path).length;
+
+  await menu(app, "Recharger");
+  await expect.poll(() => visits("/petite")).toBe(2);
+  await menu(app, "Copier l’URL");
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(`${base}/petite`);
+  await menu(app, "Fermer l’onglet");
+  await expect.poll(windows).toEqual(["Bowvane"]);
+  await expect(today()).toHaveText(["Page onglet"]);
+  expect(visits("/onglet")).toBe(1);
+});
