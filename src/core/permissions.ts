@@ -19,6 +19,7 @@ const PERMISSIONS: Record<string, { ask: string; name: string }> = {
   geolocation: { ask: "connaître ta position", name: "Position" },
   notifications: { ask: "t’envoyer des notifications", name: "Notifications" },
   "clipboard-read": { ask: "lire ton presse-papiers", name: "Presse-papiers" },
+  popups: { ask: "ouvrir des fenêtres", name: "Fenêtres surgissantes" },
   midi: { ask: "utiliser tes appareils MIDI", name: "Appareils MIDI" },
   "local-network": { ask: "se connecter aux appareils de ton réseau local", name: "Réseau local" },
   "window-management": { ask: "placer des fenêtres sur tes écrans", name: "Écrans et fenêtres" },

@@ -35,9 +35,8 @@ export class PermissionDesk {
       const origin = originOf(requestingOrigin);
       const verdict = classifyPermission(permission, origin, { mediaTypes: details.mediaType ? [details.mediaType] : [] });
       if (typeof verdict === "string") return verdict === "allow";
-      const key = `${profile} ${origin}`;
-      if (details.mediaType !== "unknown") this.consulted.set(key, new Set([...(this.consulted.get(key) ?? []), ...verdict]));
-      return verdict.some((p) => permissionFor(this.rules(profile), profile, origin, p) === true);
+      if (details.mediaType !== "unknown") verdict.forEach((p) => this.consult(profile, origin, p));
+      return verdict.some((p) => this.allows(profile, origin, p));
     });
     ses.setPermissionRequestHandler((wc, permission, callback, details) => {
       const origin = originOf(details.requestingUrl);
@@ -48,6 +47,16 @@ export class PermissionDesk {
       this.queue = answer.catch(() => undefined);
       answer.then(callback, () => callback(false));
     });
+  }
+
+  allows(profile: string, origin: string, permission: string): boolean {
+    return permissionFor(this.rules(profile), profile, origin, permission) === true;
+  }
+
+  /** Fait apparaître l’autorisation dans le menu du site, sans poser de question. */
+  consult(profile: string, origin: string, permission: string): void {
+    const key = `${profile} ${origin}`;
+    this.consulted.set(key, (this.consulted.get(key) ?? new Set()).add(permission));
   }
 
   private rules(profile: string): PermissionRule[] {

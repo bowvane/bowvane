@@ -407,7 +407,7 @@ function SiteControls({ snap, view }: { snap: Snapshot; view: Extract<OverlayVie
           <span className="site-setting-icon"><Icon name={PERMISSION_ICONS[p.permission] ?? "lock"} size={14} /></span>
           <span className="grow">
             <span className="site-setting-name">{p.name}</span>
-            <span className="site-setting-state">{p.allow === null ? "À la demande" : p.allow ? "Autorisé" : "Bloqué"}</span>
+            <span className="site-setting-state">{p.allow ? "Autorisé" : p.allow === null && p.permission !== "popups" ? "À la demande" : "Bloqué"}</span>
           </span>
           <input type="checkbox" checked={p.allow === true} onChange={() => send({ type: "setSitePermission", permission: p.permission, allow: p.allow !== true })} />
         </label>

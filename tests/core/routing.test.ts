@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { routeUrl } from "../../src/core/atc";
-import { shouldPeek, toNavigableUrl } from "../../src/core/url";
+import { newWindowTarget, shouldPeek, toNavigableUrl } from "../../src/core/url";
 import type { Rule } from "../../src/core/model";
 
 const rules: Rule[] = [
@@ -41,5 +41,17 @@ describe("Peek depuis un favori", () => {
   it("ne détourne pas une page de connexion", () => {
     expect(shouldPeek("https://notion.so/", "https://accounts.google.com/o/oauth2/auth")).toBe(false);
     expect(shouldPeek("https://notion.so/", "https://example.okta.com/login")).toBe(false);
+  });
+});
+
+describe("fenêtre demandée par une page", () => {
+  it("ouvre une page web, un document de la page ou une page vide", () => {
+    for (const url of ["https://a.b/", "http://localhost:3000/", "blob:https://a.b/1", "about:blank", ""]) expect(newWindowTarget(url)).toBe("page");
+  });
+  it("passe la main à une autre application", () => {
+    for (const url of ["mailto:a@b.c", "zoommtg://reunion", "tel:+33"]) expect(newWindowTarget(url)).toBe("app");
+  });
+  it("refuse ce qu’un lien de page ne peut pas ouvrir dans Chrome", () => {
+    for (const url of ["data:text/html,x", "javascript:alert(1)", "FILE:///etc/passwd", "chrome://settings", "chrome-extension://abc/x", "about:srcdoc", "relatif"]) expect(newWindowTarget(url)).toBe("blocked");
   });
 });
