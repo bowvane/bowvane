@@ -43,6 +43,8 @@ export class Bowvane {
   state: State;
   private favicons: Record<string, string> = readJson<Record<string, string>>("favicons.json") ?? {};
   private views = new Map<string, WebContentsView>();
+  /** Profil sous lequel chaque page est chargée. */
+  private viewProfiles = new Map<string, string>();
   private runtime = new Map<string, TabRuntime>();
   private splits = new Map<string, { primary: string; secondary: string }>();
   private sidebarVisible = true;
@@ -248,9 +250,27 @@ export class Bowvane {
     const t = this.activeTab();
     return t ? this.views.get(t.id)?.webContents : undefined;
   }
+  /** Profil d’un onglet ; un favori, commun à tous les Spaces, garde celui sous lequel sa page est chargée. */
   private profileOf(t: TabItem): string {
+    const loaded = t.spaceId === null ? this.viewProfiles.get(t.id) : undefined;
+    if (loaded) return loaded;
     const sp = this.state.spaces.find((s) => s.id === (t.spaceId ?? this.state.activeSpaceId));
     return sp?.profile ?? "default";
+  }
+
+  /** Applique un changement qui peut placer des onglets dans un Space d’un autre profil, ou en priver le Space affiché. */
+  private relocate(next: State): void {
+    const before = this.activeTab()?.id;
+    this.commit(next);
+    // Un profil est une session : une page chargée sous un autre profil garderait ses cookies, elle est rechargée.
+    for (const [id, profile] of [...this.viewProfiles]) {
+      const t = this.tab(id);
+      if (t && this.profileOf(t) !== profile) this.destroyView(id);
+    }
+    const active = this.activeTab();
+    if (active && !this.views.has(active.id)) this.activate(active.id);
+    else if (!active && before) this.activateLatest();
+    this.layout();
   }
 
   private commit(next: State): void {
@@ -304,6 +324,7 @@ export class Bowvane {
     view.setBackgroundColor("#ffffff");
     view.setBorderRadius(10);
     this.views.set(t.id, view);
+    this.viewProfiles.set(t.id, profile);
     this.win.contentView.addChildView(view, 1);
     const wc = view.webContents;
     const id = t.id;
@@ -364,6 +385,7 @@ export class Bowvane {
     const view = this.views.get(id);
     if (view) {
       this.views.delete(id);
+      this.viewProfiles.delete(id);
       this.win.contentView.removeChildView(view);
       // `webContents` n’existe plus quand la page s’est fermée d’elle-même.
       view.webContents?.close();
@@ -504,15 +526,18 @@ export class Bowvane {
     this.commit(state);
     this.destroyView(id);
     if (unloadOnly) this.rt(id);
-    if (wasActive) {
-      const candidates = this.state.items
-        .filter((i): i is TabItem => isTab(i) && i.id !== id && (i.spaceId === this.state.activeSpaceId || i.spaceId === null) && this.views.has(i.id))
-        .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
-      if (candidates[0]) this.activate(candidates[0].id);
-      else this.commit(S.setActiveTab(this.state, null, Date.now()));
-    }
+    if (wasActive) this.activateLatest();
     this.layout();
     this.pushSoon();
+  }
+
+  /** L’onglet affiché est parti : montre le dernier utilisé parmi ceux déjà chargés dans ce Space. */
+  private activateLatest(): void {
+    const candidates = this.state.items
+      .filter((i): i is TabItem => isTab(i) && (i.spaceId === this.state.activeSpaceId || i.spaceId === null) && this.views.has(i.id))
+      .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+    if (candidates[0]) this.activate(candidates[0].id);
+    else this.commit(S.setActiveTab(this.state, null, Date.now()));
   }
 
   closeActive(): void {
@@ -930,12 +955,12 @@ export class Bowvane {
     if (!item) return;
     const moveTo: MenuItemConstructorOptions[] = this.state.spaces
       .filter((sp) => sp.id !== item.spaceId)
-      .map((sp) => ({ label: `${sp.icon} ${sp.title}`.trim(), click: () => this.commit(S.moveItem(this.state, id, { zone: item.zone === "favorites" ? "today" : item.zone, parentId: null, index: 1e9, spaceId: sp.id })) }));
+      .map((sp) => ({ label: `${sp.icon} ${sp.title}`.trim(), click: () => this.relocate(S.moveItem(this.state, id, { zone: item.zone === "favorites" ? "today" : item.zone, parentId: null, index: 1e9, spaceId: sp.id })) }));
     const t = isTab(item) ? item : null;
     const template: MenuItemConstructorOptions[] = t
       ? [
           { label: t.zone === "today" ? "Épingler" : "Désépingler", accelerator: "CmdOrCtrl+D", click: () => this.commit(S.togglePin(this.state, id)) },
-          { label: t.zone === "favorites" ? "Retirer des favoris" : "Ajouter aux favoris", click: () => this.commit(S.toggleFavorite(this.state, id)) },
+          { label: t.zone === "favorites" ? "Retirer des favoris" : "Ajouter aux favoris", click: () => this.relocate(S.toggleFavorite(this.state, id)) },
           { label: "Renommer…", click: () => this.chrome.webContents.send("rename", id) },
           { type: "separator" },
           { label: "Ouvrir en Split View", enabled: this.activeTab()?.id !== id, click: () => this.addSplit(id) },
@@ -1039,9 +1064,9 @@ export class Bowvane {
       case "forward": return wc?.navigationHistory.canGoForward() ? wc.navigationHistory.goForward() : undefined;
       case "reload": return wc?.reload();
       case "togglePin": return this.commit(S.togglePin(this.state, c.id));
-      case "toggleFavorite": return this.commit(S.toggleFavorite(this.state, c.id));
+      case "toggleFavorite": return this.relocate(S.toggleFavorite(this.state, c.id));
       case "rename": return this.commit(S.renameTab(this.state, c.id, c.title));
-      case "move": return this.commit(S.moveItem(this.state, c.id, c.to));
+      case "move": return this.relocate(S.moveItem(this.state, c.id, c.to));
       case "toggleFolder": return this.commit(S.toggleFolder(this.state, c.id));
       case "newFolder": return this.commit(S.createFolder(this.state, ids, this.state.activeSpaceId, c.parentId, "Nouveau dossier"));
       case "toggleMute": return this.toggleMute(c.id);
@@ -1050,7 +1075,7 @@ export class Bowvane {
       case "switchSpace": return this.switchSpace(c.spaceId);
       case "switchSpaceRelative": return this.switchSpaceRelative(c.delta);
       case "saveSpace": {
-        if (c.spaceId) this.commit(S.updateSpace(this.state, c.spaceId, c.changes));
+        if (c.spaceId) this.relocate(S.updateSpace(this.state, c.spaceId, c.changes));
         else {
           const next = S.createSpace(this.state, ids, c.changes.title || "Nouveau Space", c.changes);
           const created = next.spaces.at(-1)!;

@@ -225,3 +225,22 @@ test("bloqueur : protège tous les profils, y compris l’onglet restauré et le
   await expect.poll(() => requests.filter((r) => r === "/pub-separe").length).toBe(2);
   expect(requests).not.toContain("/pub.js");
 });
+
+test("profils : un onglet déposé dans un Space séparé reste épinglé et n’emporte pas ses connexions", async () => {
+  const site = await open("/compte");
+  await site.evaluate(() => void (document.cookie = "compte=perso"));
+  await sidebar.evaluate(() => window.bowvane.send({ type: "action", action: "pin" }));
+  await sidebar.evaluate(() => window.bowvane.send({ type: "saveSpace", spaceId: null, changes: { title: "Client", icon: "", color: null, appearance: "light", profile: "separate" } }));
+  await expect(sidebar.getByTestId("space-title")).toHaveText("Client");
+  const dots = sidebar.getByTestId("space-dots").locator("button");
+  await dots.nth(0).click();
+  await expect(sidebar.getByTestId("space-title")).toHaveText("Perso");
+
+  const pinned = sidebar.getByTestId("tab-pinned");
+  await pinned.dragTo(dots.nth(1));
+  await expect(pinned).toHaveCount(0);
+  await dots.nth(1).click();
+  await expect(pinned.locator(".label")).toHaveText("Page compte");
+  await pinned.click();
+  await expect.poll(async () => (await page(app, `${base}/compte`)).evaluate(() => document.cookie)).toBe("");
+});
