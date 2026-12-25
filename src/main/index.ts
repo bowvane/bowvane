@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import type { ChromeCommand } from "../shared/ipc";
 import { Bowvane } from "./browser";
 import { hasImportedExtensions, importArcExtensions, loadAllExtensions } from "./extensions";
+import { adblockReady } from "./features";
 import { arcSidebarPath } from "./persist";
 
 if (process.env.BOWVANE_USER_DATA) app.setPath("userData", process.env.BOWVANE_USER_DATA);
@@ -157,6 +158,8 @@ app.whenReady().then(async () => {
   const arc = arcSidebarPath();
   if (arc && !hasImportedExtensions()) importArcExtensions(arc);
   await loadAllExtensions();
+  // De même pour le bloqueur : l’onglet restauré au démarrage se chargeait parfois avant lui, avec ses pubs.
+  await adblockReady(app.getPath("userData"));
   bowvane = new Bowvane(rendererUrl);
   const c = bowvane;
   buildMenu(c);
